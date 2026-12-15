@@ -188,9 +188,97 @@ async function run() {
     await expect(
       p.locator(".empty").filter({ hasText: "未読" }).first(),
     ).toBeVisible();
+    // Restore a read session through the row menu without opening it.
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].setSize(1280, 800),
+    );
+    await p.waitForFunction(() => innerWidth === 1280);
+    await nav("all").click();
+    await row("unread-one").click();
+    const selectedTitle = await p.locator("article h1").innerText();
+    const contextMenu = () => p.locator("#sessionMenu");
+    const restoreUnread = () =>
+      contextMenu().getByRole("button", { name: "未読に戻す", exact: true });
+    await row("history-only").click({ button: "right" });
+    await expect(restoreUnread()).toBeVisible();
+    await expect(restoreUnread()).toBeEnabled();
+    await expect(restoreUnread()).toBeFocused();
+    await expect(p.locator("article h1")).toHaveText(selectedTitle);
+    assert.equal(session("history-only").unread, false);
+    await p.screenshot({ path: root + "/menu-wide.png" });
+    await p.keyboard.press("Escape");
+    await expect(contextMenu()).toBeHidden();
+    assert.equal(session("history-only").unread, false);
+    await row("history-only").click({ button: "right" });
+    // Click the modal backdrop above a different row, without activating it.
+    const outside = await row("unread-two").boundingBox();
+    await p.mouse.click(outside.x + 20, outside.y + 10);
+    await expect(p.locator("article h1")).toHaveText(selectedTitle);
+    await expect(contextMenu()).toBeHidden();
+    assert.equal(session("history-only").unread, false);
+    const otherUnread = db
+      .snapshot()
+      .sessions.filter((s) => s.nativeId !== "history-only" && s.unread)
+      .map((s) => s.id);
+    await row("history-only").click({ button: "right" });
+    await restoreUnread().click();
+    await expect(contextMenu()).toBeHidden();
+    await expect(row("history-only").locator(".unreadDot")).toBeVisible();
+    await expect(nav("unread").locator("small")).toHaveText("1");
+    await expect(p.locator("article h1")).toHaveText(selectedTitle);
+    assert.equal(session("history-only").status, "unknown");
+    assert.deepEqual(
+      db
+        .snapshot()
+        .sessions.filter((s) => s.nativeId !== "history-only" && s.unread)
+        .map((s) => s.id),
+      otherUnread,
+    );
+    await row("history-only").click({ button: "right" });
+    await expect(restoreUnread()).toBeDisabled();
+    await p.keyboard.press("Escape");
+    await app.close();
+    app = null;
+    p = await launch();
+    await expect(nav("unread").locator("small")).toHaveText("1");
+    await nav("unread").click();
+    await expect(row("history-only").locator(".unreadDot")).toBeVisible();
+    await row("history-only").click();
+    await expect(nav("unread").locator("small")).toHaveText("0");
+    assert.equal(session("history-only").unread, false);
+    await nav("all").click();
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].setSize(480, 550),
+    );
+    await p.waitForFunction(() => innerWidth === 480);
+    const targetBox = await row("unread-two").boundingBox();
+    assert(targetBox);
+    await row("unread-two").click({
+      button: "right",
+      position: { x: targetBox.width - 2, y: 10 },
+    });
+    await expect(restoreUnread()).toBeVisible();
+    const menuBox = await contextMenu().boundingBox();
+    assert(
+      menuBox &&
+        menuBox.x >= 0 &&
+        menuBox.y >= 0 &&
+        menuBox.x + menuBox.width <= 480 &&
+        menuBox.y + menuBox.height <= 550,
+    );
+    await p.screenshot({ path: root + "/menu-small.png" });
+    await restoreUnread().click();
+    await expect(row("unread-two").locator(".unreadDot")).toBeVisible();
+    await row("unread-two").click();
+    await expect(nav("unread").locator("small")).toHaveText("0");
+    assert.equal(session("unread-two").unread, false);
+    const bad = await p.evaluate(() =>
+      window.hub.call("markUnread", { id: "missing-id" }),
+    );
+    assert.equal(bad.ok, false);
     assert.deepEqual(errors, []);
     console.log(
-      "PASS unread counts, row dots and mixed list, collapsed child count, child acknowledgement, initial selection, history exclusion, click and Enter acknowledgement, independent review, retained detail, restart, empty state, offline, wide and 480px screenshots",
+      "PASS context menu unread restoration, cancellation, target isolation, disabled unread item, persisted manual unread, bounded menus, unread counts, row dots and mixed list, collapsed child count, child acknowledgement, initial selection, history exclusion, click and Enter acknowledgement, independent review, retained detail, restart, empty state, offline, wide and 480px screenshots",
     );
   } finally {
     if (app) await app.close();

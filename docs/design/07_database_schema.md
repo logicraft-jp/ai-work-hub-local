@@ -20,4 +20,4 @@ v5 で収集元ごとの重複を統合し、v6 で種別と親 ID を追加す�
 
 DB 変更時は空 DB、対応する旧版 DB、移行失敗、バックアップ復元を匿名 fixture で検証する。既存の関連テストは `test/store.test.cjs:40`、`test/store.test.cjs:263`、`test/store.test.cjs:280`、`test/store.test.cjs:342`。
 
-UI-003 で v7 に移行する。sessions.status_revision と read_status_revision は 0 から開始し、旧データや履歴取得のみでは未読にしない。初回の unknown からの遷移を含め、保存された status が変わった場合だけ前者を増やす。
+UI-003 で v7 に移行する。sessions.status_revision と read_status_revision は 0 から開始し、旧データや履歴取得のみでは未読にしない。初回の unknown からの遷移を含め、保存された status が変わった場合に前者を増やす。UI-005 では既読から手動で未読に戻す場合も前者を増やし、古い既読操作との競合を防ぐ。スキーマは v7 のまま。

@@ -13,3 +13,4 @@
 | FIX-002 | Done | P1 | DATA | store | Claude Code のバックグラウンド作業中は親の終了を保留する | FIX-001 | [個票](tasks/FIX-002_background.md) |
 | UI-003 | Done | P1 | UI | sessions | ステータス変更後の未読通知 | None | [個票](tasks/UI-003_unread.md) |
 | UI-004 | Done | P1 | UI | renderer | 各セッション行の未読表示を強調する | UI-003 | [個票](tasks/UI-004_row_unread.md) |
+| UI-005 | Done | P1 | UI | sessions | 右クリックで未読に戻す | UI-004 | [個票](tasks/UI-005_mark_unread.md) |

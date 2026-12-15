@@ -871,6 +871,11 @@ function settings() {
  <p>セッションを特定できない通知　${state.unresolved}件</p></details></div></article>`;
 }
 function render() {
+  if (
+    sessionMenu.open &&
+    find(unreadItem.dataset.id)?.unread !== unreadItem.disabled
+  )
+    sessionMenu.close();
   const main = $("main"),
     focus = document.activeElement,
     old = focus.id,
@@ -963,6 +968,34 @@ async function move(ids, projectId, expectedRevisions) {
   await refresh();
   message("所属を変更しました。⌘ Z で元に戻す");
 }
+const sessionMenu = $("#sessionMenu");
+const unreadItem = $("#sessionMenu button");
+document.addEventListener("contextmenu", (e) => {
+  if (sessionMenu.open) {
+    e.preventDefault();
+    sessionMenu.close();
+    return;
+  }
+  const row = e.target.closest(".list .row, .memoGroup .session");
+  if (!row) return;
+  const button = row.matches(".session") ? row : row.querySelector(".session");
+  const target = find(button.dataset.id);
+  if (!target) return;
+  e.preventDefault();
+  unreadItem.dataset.id = target.id;
+  unreadItem.disabled = target.unread;
+  sessionMenu.showModal();
+  const { width, height } = sessionMenu.getBoundingClientRect();
+  sessionMenu.style.left =
+    Math.max(4, Math.min(e.clientX, innerWidth - width - 4)) + "px";
+  sessionMenu.style.top =
+    Math.max(4, Math.min(e.clientY, innerHeight - height - 4)) + "px";
+});
+sessionMenu.addEventListener("click", (e) => {
+  if (e.target === sessionMenu) sessionMenu.close();
+});
+window.addEventListener("blur", () => sessionMenu.close());
+window.addEventListener("resize", () => sessionMenu.close());
 document.addEventListener("submit", (e) => e.preventDefault());
 $("#menu").innerHTML = icon("panel-left");
 document.addEventListener(
@@ -1107,6 +1140,10 @@ document.addEventListener(
         return;
       case "markRead":
         return markRead(s);
+      case "markUnread":
+        sessionMenu.close();
+        await call("markUnread", { id });
+        return refresh();
       case "clear":
         marks.clear();
         return render();
@@ -1275,6 +1312,7 @@ document.addEventListener(
 document.addEventListener(
   "keydown",
   guard(async (e) => {
+    if (sessionMenu.open) return;
     if (colorDialog.open) {
       if (
         e.key === "Enter" &&

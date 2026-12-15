@@ -1057,6 +1057,15 @@ function openStore(directory) {
       );
       return itemId ? { revision, itemId } : { revision };
     }
+    if (op === "markUnread") {
+      const s = session(a.id);
+      const revision =
+        s.status_revision > s.read_status_revision
+          ? s.status_revision
+          : s.status_revision + 1;
+      run("UPDATE sessions SET status_revision=? WHERE id=?", revision, s.id);
+      return { revision };
+    }
     if (op === "markRead") {
       const s = session(a.id);
       const revision = a.statusRevision;

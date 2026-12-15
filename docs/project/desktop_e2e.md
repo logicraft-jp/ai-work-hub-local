@@ -14,7 +14,7 @@ Electron の UI、保存結果、収集結果の表示を変更するタスク�
 | 基本操作、Hook、オフライン | `node scripts/offline.cjs` | 合成 Hook の保存と表示、ネットワークを遮断した画面操作 |
 | セッション一覧 | `node scripts/grouping-e2e.cjs` | 親子の展開、無題の表示、コマンド実行の表示切替 |
 | プロジェクト色 | `node scripts/project-colors-e2e.cjs` | 自動配色、カラーピッカー・RGB・HEX の連動、入力エラー、取消、フォーカス、一覧との一致、再起動後の保持、通常幅と最小幅の画像 |
-| 未読 | `node scripts/unread-e2e.cjs` | 未読件数、自動選択、詳細を開いた後の再通知、要確認、再起動、通常幅と最小幅 |
+| 未読 | `node scripts/unread-e2e.cjs` | 未読件数、自動選択、詳細を開いた後の再通知、右クリックで未読に戻す操作と取消、要確認、再起動、通常幅と最小幅 |
 | 処理中表示 | `node scripts/running-e2e.cjs` | 合成セッションとイベントによる状態表示 |
 | 次回メモ | `node scripts/checklist-e2e.cjs` | 複数行メモ、チェック項目、保存と表示 |
 | 初回設定・Hook 設定 | `node scripts/setup-e2e.cjs` | 一時 Codex/Claude 設定での連携操作 |

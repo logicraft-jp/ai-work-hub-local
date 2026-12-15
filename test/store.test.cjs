@@ -691,6 +691,62 @@ test("unread tracks status changes, preserves newer revisions and stays independ
   assert.equal(f.store.snapshot().sessions[0].unread, true);
 });
 
+test("markUnread persists manual unread, protects against stale reads and leaves other session data intact", (t) => {
+  const f = fixture(t);
+  f.hook("SessionStart");
+  const initial = f.store.snapshot().sessions[0];
+  assert.equal(initial.status, "unknown");
+  assert.equal(initial.statusRevision, 0);
+  assert.equal(initial.unread, false);
+  assert.deepEqual(f.store.action("markUnread", { id: initial.id }), {
+    revision: 1,
+  });
+  assert.deepEqual(f.store.snapshot().sessions[0], {
+    ...initial,
+    statusRevision: 1,
+    unread: true,
+  });
+  // A second menu action and an acknowledgement from the old view cannot clear it.
+  assert.deepEqual(f.store.action("markUnread", { id: initial.id }), {
+    revision: 1,
+  });
+  f.store.action("markRead", { id: initial.id, statusRevision: 0 });
+  f.restart();
+  assert.equal(f.store.snapshot().sessions[0].unread, true);
+  f.store.action("markRead", { id: initial.id, statusRevision: 1 });
+  assert.equal(f.store.snapshot().sessions[0].unread, false);
+
+  f.hook("Stop", { turn_id: "completed" });
+  let s = f.store.snapshot().sessions[0];
+  assert.equal(s.attention, true);
+  f.store.action("markRead", { id: s.id, statusRevision: s.statusRevision });
+  f.hook("SessionStart", { session_id: "another-session" });
+  const before = f.store.snapshot().sessions;
+  s = before.find((item) => item.id === initial.id);
+  const other = before.find((item) => item.id !== initial.id);
+  const result = f.store.action("markUnread", { id: s.id });
+  assert.equal(result.revision, s.statusRevision + 1);
+  assert.deepEqual(
+    f.store.snapshot().sessions.find((item) => item.id === s.id),
+    { ...s, statusRevision: result.revision, unread: true },
+  );
+  assert.deepEqual(
+    f.store.snapshot().sessions.find((item) => item.id === other.id),
+    other,
+  );
+  for (const invalid of ["missing-session", null])
+    assert.throws(() => f.store.action("markUnread", { id: invalid }), {
+      code: "SESSION_NOT_FOUND",
+    });
+  const saved = f.store.action("backup");
+  f.store.action("markRead", { id: s.id, statusRevision: result.revision });
+  f.store.action("restore", saved);
+  assert.equal(
+    f.store.snapshot().sessions.find((item) => item.id === s.id).unread,
+    true,
+  );
+});
+
 test("v6 migration and backup restoration start existing sessions read and retain their metadata", (t) => {
   const f = fixture(t);
   f.hook("Stop");

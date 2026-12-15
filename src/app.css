@@ -1246,3 +1246,32 @@ nav .unreadCount {
   float: right;
   margin-top: 6px;
 }
+
+#sessionMenu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 4px 18px #14255529;
+}
+#sessionMenu::backdrop {
+  background: transparent;
+}
+#sessionMenu button {
+  min-width: 150px;
+  justify-content: start;
+  border: 0;
+  border-radius: 6px;
+}
+#sessionMenu button:enabled:hover {
+  color: white;
+  background: var(--accent);
+}
+#sessionMenu button:disabled {
+  color: var(--muted);
+  cursor: default;
+  background: transparent;
+}
