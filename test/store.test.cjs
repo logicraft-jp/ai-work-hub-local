@@ -1,0 +1,460 @@
+"use strict";
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs"),
+  os = require("node:os"),
+  path = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
+const { openStore } = require("../src/store.cjs");
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "awh-store-test-")),
+    folder = path.join(root, "project");
+  fs.mkdirSync(folder);
+  let store = openStore(path.join(root, "data"));
+  const p = store.action("folder", { path: folder, name: "架空案件" });
+  t.after(() => {
+    store.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const hook = (event, extra = {}) =>
+    store.ingest("codex", {
+      session_id: "session-one",
+      cwd: folder,
+      hook_event_name: event,
+      ...extra,
+    });
+  return {
+    root,
+    folder,
+    p,
+    hook,
+    get store() {
+      return store;
+    },
+    restart() {
+      store.close();
+      store = openStore(path.join(root, "data"));
+    },
+  };
+}
+test("empty SQLite migration, permissions, reopen and offline note persistence", (t) => {
+  const f = fixture(t);
+  assert.equal(f.store.snapshot().schemaVersion, 4);
+  assert.equal(fs.statSync(f.store.filename).mode & 0o777, 0o600);
+  f.hook("SessionStart");
+  let s = f.store.snapshot().sessions[0];
+  f.store.action("note", {
+    id: s.id,
+    free: "架空の記録",
+    expectedRevision: 0,
+  });
+  f.restart();
+  s = f.store.snapshot().sessions[0];
+  assert.equal(s.notes.free, "架空の記録");
+  assert.equal(s.noteRevision, 1);
+});
+test("whitelist ignores raw prompt, assistant, credentials, preview and summary", (t) => {
+  const f = fixture(t);
+  f.hook("Stop", {
+    prompt: "FORBIDDEN_PROMPT",
+    last_assistant_message: "FORBIDDEN_RESPONSE",
+    token: "FORBIDDEN_TOKEN",
+    preview: "FORBIDDEN_PREVIEW",
+    summary: "FORBIDDEN_SUMMARY",
+  });
+  f.store.action("backup");
+  const combined =
+    fs.readFileSync(f.store.filename).toString() +
+    (fs.existsSync(f.store.filename + "-wal")
+      ? fs.readFileSync(f.store.filename + "-wal").toString()
+      : "") +
+    JSON.stringify(f.store.snapshot());
+  assert(!combined.includes("FORBIDDEN_"));
+  assert.equal(f.store.snapshot().sessions[0].attention, true);
+});
+test("duplicate and delayed old Stop preserve newest execution and result review", (t) => {
+  const f = fixture(t);
+  f.hook("UserPromptSubmit", {
+    turn_id: "old",
+    timestamp: "2026-12-15T00:00:00Z",
+  });
+  f.hook("UserPromptSubmit", {
+    turn_id: "new",
+    timestamp: "2026-12-15T00:01:00Z",
+  });
+  const stop = {
+    turn_id: "old",
+    timestamp: "2026-12-15T00:00:30Z",
+    observation_id: "stop-old",
+  };
+  assert.equal(f.hook("Stop", stop).status, "accepted");
+  assert.equal(f.hook("Stop", stop).status, "duplicate");
+  let s = f.store.snapshot().sessions[0];
+  assert.equal(s.status, "running");
+  assert.equal(s.resultRevision, 1);
+  f.store.action("review", { id: s.id, resultRevision: 1 });
+  f.hook("Stop", { turn_id: "new", observation_id: "stop-new" });
+  f.store.action("review", { id: s.id, resultRevision: 1 });
+  s = f.store.snapshot().sessions[0];
+  assert.equal(s.status, "observed");
+  assert.equal(s.resultRevision, 2);
+  assert.equal(s.attention, true);
+});
+test("Claude no turn results remain separately reviewable with durable capture IDs", (t) => {
+  const f = fixture(t);
+  for (const observation_id of ["capture-1", "capture-2", "capture-2"])
+    f.store.ingest("claude", {
+      cwd: f.folder,
+      session_id: "claude-session",
+      hook_event_name: "Stop",
+      observation_id,
+    });
+  const s = f.store.snapshot().sessions[0];
+  assert.equal(s.resultRevision, 2);
+  assert.equal(s.status, "observed");
+});
+test("late verified title and explicit display name preserve identity, note and review", (t) => {
+  const f = fixture(t);
+  f.hook("Stop");
+  let s = f.store.snapshot().sessions[0];
+  assert.equal(s.title, null);
+  f.store.action("renameSession", { id: s.id, displayName: "利用者の表示名" });
+  f.store.action("note", {
+    id: s.id,
+    free: "保持",
+    expectedRevision: 0,
+  });
+  f.store.action("review", { id: s.id, resultRevision: 1 });
+  f.store.action("inventory", {
+    provider: "codex",
+    path: f.folder,
+    items: [{ id: "session-one", title: "後着タイトル", summary: "禁止" }],
+  });
+  s = f.store.snapshot().sessions[0];
+  assert.equal(s.title, "後着タイトル");
+  assert.equal(s.displayName, "利用者の表示名");
+  assert.equal(s.notes.free, "保持");
+  assert.equal(s.attention, false);
+});
+test("parent and child do not merge, ambiguous Codex child remains unresolved", (t) => {
+  const f = fixture(t);
+  f.hook("SessionStart");
+  f.hook("SubagentStop", { agent_id: "child" });
+  assert.equal(f.store.snapshot().sessions.length, 1);
+  assert.equal(f.store.snapshot().unresolved, 1);
+  for (const agent_id of [undefined, "child"])
+    f.store.ingest("claude", {
+      cwd: f.folder,
+      session_id: "shared",
+      agent_id,
+      hook_event_name: agent_id ? "SubagentStop" : "SessionStart",
+    });
+  assert.equal(f.store.snapshot().sessions.length, 3);
+});
+test("folder boundary resolves symlinks and cannot accept sibling prefix", (t) => {
+  const f = fixture(t),
+    outside = path.join(f.root, "project-other");
+  fs.mkdirSync(outside);
+  const link = path.join(f.folder, "escape");
+  fs.symlinkSync(outside, link);
+  for (const cwd of [outside, link])
+    assert.throws(() => f.hook("Stop", { cwd }), {
+      code: "OUTSIDE_SELECTED_FOLDERS",
+    });
+  assert.equal(f.store.snapshot().sessions.length, 0);
+});
+test("manual unclassified survives inventory and moves preserve relationships and atomic revision", (t) => {
+  const f = fixture(t);
+  f.hook("Stop");
+  f.hook("Stop", { session_id: "session-two" });
+  let ss = f.store.snapshot().sessions;
+  const id = ss[0].id;
+  f.store.action("note", { id, free: "保全", expectedRevision: 0 });
+  const task = f.store.action("task", {
+    title: "架空タスク",
+    sessionId: id,
+    projectId: f.p.id,
+  });
+  const moved = f.store.action("move", {
+    ids: ss.map((s) => s.id),
+    projectId: null,
+    expectedRevisions: Object.fromEntries(ss.map((s) => [s.id, 0])),
+  });
+  f.store.action("inventory", {
+    provider: "codex",
+    path: f.folder,
+    items: [{ id: ss[0].nativeId, title: "更新" }],
+  });
+  assert(f.store.snapshot().sessions.every((s) => s.projectId === null));
+  assert.throws(
+    () =>
+      f.store.action("move", {
+        ids: ss.map((s) => s.id),
+        projectId: f.p.id,
+        expectedRevisions: { [ss[0].id]: 1, [ss[1].id]: 0 },
+      }),
+    { code: "ASSIGNMENT_CONFLICT" },
+  );
+  assert(f.store.snapshot().sessions.every((s) => s.projectId === null));
+  f.store.action("undoMove", { operationId: moved.operationId });
+  const s = f.store.snapshot().sessions.find((s) => s.id === id);
+  assert.equal(s.projectId, f.p.id);
+  assert.equal(s.notes.free, "保全");
+  assert.equal(
+    f.store.snapshot().tasks.find((t) => t.id === task.id).status,
+    "todo",
+  );
+});
+test("note revisions, idempotency and Unicode length limit", (t) => {
+  const f = fixture(t);
+  f.hook("SessionStart");
+  const id = f.store.snapshot().sessions[0].id;
+  const args = {
+    id,
+    free: "😀".repeat(20000),
+    expectedRevision: 0,
+    mutationId: "m1",
+  };
+  assert.deepEqual(f.store.action("note", args), { revision: 1 });
+  assert.deepEqual(f.store.action("note", args), { revision: 1 });
+  assert.throws(() => f.store.action("note", { ...args, free: "変更" }), {
+    code: "IDEMPOTENCY_CONFLICT",
+  });
+  assert.throws(
+    () =>
+      f.store.action("note", {
+        id,
+        free: "古い版",
+        expectedRevision: 0,
+      }),
+    { code: "NOTE_CONFLICT" },
+  );
+  assert.throws(
+    () =>
+      f.store.action("note", {
+        id,
+        free: "😀".repeat(20001),
+        expectedRevision: 1,
+      }),
+    { code: "INVALID_TEXT" },
+  );
+});
+test("inventory partial failure keeps data and last successful reconciliation", (t) => {
+  const f = fixture(t);
+  f.store.action("inventory", {
+    provider: "claude",
+    path: f.folder,
+    items: [{ id: "one", title: "架空" }],
+  });
+  const prior = f.store.snapshot();
+  f.store.action("inventory", {
+    provider: "claude",
+    path: f.folder,
+    error: true,
+  });
+  const current = f.store.snapshot();
+  assert.equal(current.sessions.length, 1);
+  assert.equal(
+    current.connections[0].lastSuccessAt,
+    prior.connections[0].lastSuccessAt,
+  );
+  assert(current.connections[0].error);
+});
+test("backup integrity and restore recover committed state and keep recovery copy", (t) => {
+  const f = fixture(t);
+  f.hook("SessionStart");
+  const id = f.store.snapshot().sessions[0].id;
+  f.store.action("note", { id, free: "復元前", expectedRevision: 0 });
+  const backup = f.store.action("backup");
+  f.store.action("note", {
+    id,
+    free: "後の変更",
+    expectedRevision: 1,
+  });
+  const result = f.store.action("restore", backup);
+  assert(fs.existsSync(result.previous));
+  assert.equal(f.store.snapshot().sessions[0].notes.free, "復元前");
+  f.restart();
+  assert.equal(f.store.snapshot().sessions[0].noteRevision, 1);
+});
+test("unknown future schema is rejected without migration", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "awh-future-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const db = new DatabaseSync(path.join(root, "hub.sqlite"));
+  db.exec("PRAGMA user_version=99");
+  db.close();
+  assert.throws(() => openStore(root), { code: "NEWER_SCHEMA" });
+});
+test("untimed second run becomes running and delayed known run cannot replace it", (t) => {
+  const f = fixture(t);
+  f.hook("UserPromptSubmit", {
+    turn_id: "first",
+    observation_id: "first-start",
+  });
+  f.hook("Stop", { turn_id: "first", observation_id: "first-stop" });
+  f.hook("UserPromptSubmit", {
+    turn_id: "second",
+    observation_id: "second-start",
+  });
+  assert.equal(f.store.snapshot().sessions[0].status, "running");
+  f.hook("Stop", { turn_id: "first", observation_id: "first-stop-late" });
+  assert.equal(f.store.snapshot().sessions[0].status, "running");
+  f.hook("UserPromptSubmit", {
+    turn_id: "first",
+    observation_id: "first-start-late",
+  });
+  assert.equal(f.store.snapshot().sessions[0].status, "running");
+});
+test("Claude child inventory title resolves the same child Hook session", (t) => {
+  const f = fixture(t);
+  f.store.ingest("claude", {
+    cwd: f.folder,
+    session_id: "parent",
+    agent_id: "child",
+    hook_event_name: "SubagentStop",
+  });
+  f.store.action("inventory", {
+    provider: "claude",
+    path: f.folder,
+    items: [
+      {
+        id: JSON.stringify(["parent", "child"]),
+        parentId: "parent",
+        title: "架空の子作業",
+      },
+    ],
+  });
+  const ss = f.store.snapshot().sessions;
+  assert.equal(ss.length, 1);
+  assert.equal(ss[0].title, "架空の子作業");
+});
+test("inventory updatedAt and archive survive v2 snapshot", (t) => {
+  const f = fixture(t);
+  f.store.action("inventory", {
+    provider: "codex",
+    path: f.folder,
+    items: [{ id: "one", title: "架空", updatedAt: 1000, archived: true }],
+  });
+  const s = f.store.snapshot().sessions[0];
+  assert.equal(s.sourceUpdatedAt, "1970-01-01T00:00:01.000Z");
+  assert.equal(s.archived, true);
+});
+test("v1 migration creates pre-update backup and retains rows", (t) => {
+  const f = fixture(t);
+  f.hook("SessionStart");
+  const id = f.store.snapshot().sessions[0].id;
+  const db = new DatabaseSync(f.store.filename);
+  db.exec(
+    "DROP TABLE pending_next; DROP TABLE completed_next; ALTER TABLE sessions DROP COLUMN source_updated_at; ALTER TABLE sessions DROP COLUMN archived; PRAGMA user_version=1;",
+  );
+  db.close();
+  f.restart();
+  const folder = path.join(f.root, "data", "backups");
+  const saved = fs
+    .readdirSync(folder)
+    .find((n) => n.startsWith("before-migration-"));
+  f.store.action("renameSession", { id, displayName: "変更後" });
+  f.store.action("restore", { path: path.join(folder, saved) });
+  assert.equal(f.store.snapshot().sessions[0].displayName, null);
+  assert.equal(f.store.snapshot().schemaVersion, 4);
+  assert.equal(f.store.snapshot().sessions[0].id, id);
+  assert(
+    fs
+      .readdirSync(path.join(f.root, "data", "backups"))
+      .some((n) => n.startsWith("before-migration-")),
+  );
+});
+test("independent writer waits for restore lock and observes restored database", async (t) => {
+  const f = fixture(t);
+  f.hook("SessionStart");
+  const backup = f.store.action("backup");
+  const other = openStore(path.join(f.root, "data"));
+  t.after(() => other.close());
+  f.store.action("restore", backup);
+  assert.equal(other.snapshot().sessions.length, 1);
+  const lock = path.join(f.root, "data", ".database-operation.lock");
+  fs.mkdirSync(lock);
+  fs.writeFileSync(path.join(lock, "pid"), String(process.pid));
+  const { spawn } = require("node:child_process");
+  const worker = spawn(
+    process.execPath,
+    [
+      "-e",
+      `const s=require(${JSON.stringify(require.resolve("../src/store.cjs"))}).openStore(${JSON.stringify(path.join(f.root, "data"))});s.ingest('claude',${JSON.stringify({ cwd: f.folder, session_id: "writer", hook_event_name: "Stop", observation_id: "writer-observation" })});s.close();`,
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let error = "";
+  worker.stderr.on("data", (c) => (error += c));
+  const done = new Promise((resolve, reject) => {
+    worker.on("error", reject);
+    worker.on("exit", (code) =>
+      code === 0 ? resolve() : reject(Error(error)),
+    );
+  });
+  setTimeout(() => fs.rmSync(lock, { recursive: true }), 100);
+  await done;
+  assert.equal(other.snapshot().sessions.length, 2);
+});
+test("dead writer lock is recovered", (t) => {
+  const f = fixture(t);
+  const lock = path.join(f.root, "data", ".database-operation.lock");
+  fs.mkdirSync(lock);
+  fs.writeFileSync(path.join(lock, "pid"), "2147483647");
+  assert.equal(f.store.snapshot().sessions.length, 0);
+  assert(!fs.existsSync(lock));
+});
+test("Claude without capture ID distinguishes repeated submit/stop cycles", (t) => {
+  const f = fixture(t);
+  for (const hook_event_name of [
+    "UserPromptSubmit",
+    "Stop",
+    "Stop",
+    "UserPromptSubmit",
+    "Stop",
+    "Stop",
+  ]) {
+    f.store.ingest("claude", {
+      cwd: f.folder,
+      session_id: "two-turns",
+      hook_event_name,
+    });
+  }
+  assert.equal(f.store.snapshot().sessions[0].resultRevision, 2);
+});
+test("batch 100 accepted, 101 rejected and restart after abrupt child exit keeps committed rows", (t) => {
+  const f = fixture(t);
+  const cp = require("node:child_process");
+  const child = cp.spawnSync(process.execPath, [
+    "-e",
+    `
+ const store=require('./src/store.cjs').openStore(process.argv[1])
+ store.action('inventory',{provider:'codex',path:process.argv[2],items:Array.from({length:101},(_,i)=>({id:'unit'+i}))})
+ const s=store.snapshot().sessions[0]
+ store.action('note',{id:s.id,free:'persist',expectedRevision:0})
+ store.action('addNext',{id:s.id,text:'restart',expectedRevision:1})
+ process.kill(process.pid,'SIGKILL')
+ `,
+    path.dirname(f.store.filename),
+    f.folder,
+  ]);
+  assert.equal(child.signal, "SIGKILL");
+  f.restart();
+  const sessions = f.store.snapshot().sessions;
+  assert.equal(sessions.length, 101);
+  assert.equal(sessions[0].notes.next, "restart");
+  const ids = sessions.map((s) => s.id);
+  const move = () =>
+    f.store.action("move", {
+      ids,
+      projectId: null,
+      expectedRevisions: Object.fromEntries(ids.map((id) => [id, 0])),
+    });
+  assert.throws(move);
+  ids.pop();
+  move();
+  assert.equal(
+    f.store.snapshot().sessions.filter((s) => !s.projectId).length,
+    100,
+  );
+});

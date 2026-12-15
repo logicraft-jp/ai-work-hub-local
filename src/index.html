@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>AI Work Hub Local</title>
+    <link rel="stylesheet" href="app.css" />
+    <script defer src="ui.js"></script>
+    <script defer src="finder.js"></script>
+  </head>
+  <body>
+    <header>
+      <button id="menu" aria-label="メニュー"></button>
+      <div class="windowTitle">AI Work Hub <span>Local</span></div>
+      <div
+        id="runningSummary"
+        aria-live="polite"
+        aria-atomic="true"
+        hidden
+      ></div>
+    </header>
+    <div id="warning" role="status" hidden></div>
+    <section id="invite" aria-live="polite" hidden></section>
+    <main></main>
+    <dialog id="finder" aria-labelledby="finderTitle">
+      <div class="finderHead">
+        <div class="line">
+          <h2 id="finderTitle">未登録プロジェクトを検索</h2>
+          <span class="spacer"></span
+          ><button id="dismissFinder" aria-label="閉じる">×</button>
+        </div>
+        <p>
+          この Mac に残る AI
+          の履歴から探します。選んで登録するまで候補は保存されません。
+        </p>
+        <div class="line wrap filters">
+          <select id="historyAI" aria-label="対象 AI">
+            <option value="all">両方の AI</option>
+            <option value="codex">Codex</option>
+            <option value="claude">Claude Code</option>
+          </select>
+          <select id="historyPeriod" aria-label="検索期間">
+            <option value="7">過去7日</option>
+            <option value="30">過去30日</option>
+            <option value="90">過去90日</option>
+            <option value="0" selected>全期間</option>
+          </select>
+          <button id="rescan" class="accent">再検索</button>
+          <label
+            ><input
+              type="checkbox"
+              id="includeTemp"
+            />一時フォルダも含める</label
+          >
+        </div>
+        <div id="finderStatus" role="status"></div>
+        <div class="line" id="finderTools">
+          <label><input id="allFound" type="checkbox" />すべて選択</label>
+          <input
+            type="search"
+            id="findName"
+            placeholder="名前・パスで絞り込み"
+            aria-label="名前・パスで絞り込み"
+          />
+        </div>
+      </div>
+      <div id="foundRows"></div>
+      <div class="finderFoot">
+        <div id="omitted"></div>
+        <div class="extraPicks">
+          <span id="otherPicks"></span
+          ><button id="clearPicks" hidden>選択を解除</button>
+        </div>
+        <label
+          ><input
+            type="checkbox"
+            id="withHistory"
+          />検索条件に合う過去のセッションも取り込む</label
+        >
+        <div class="line wrap">
+          <button id="hideFound">今後表示しない</button>
+          <span class="spacer"></span>
+          <button id="cancelFinder">キャンセル</button>
+          <button id="registerFound" class="primary">登録する</button>
+        </div>
+      </div>
+    </dialog>
+    <dialog
+      id="memoDialog"
+      aria-labelledby="memoTitle"
+      aria-describedby="memoHelp"
+    >
+      <h2 id="memoTitle"></h2>
+      <div id="memoSession"></div>
+      <select id="memoTarget" aria-label="保存先のセッション"></select>
+      <textarea
+        id="memoText"
+        aria-label="次回メモの内容"
+        placeholder="次に進めたいことや、AI への指示を入力"
+      ></textarea>
+      <div id="memoPreview"></div>
+      <small id="memoHelp"></small>
+      <div role="alert" id="memoError"></div>
+      <div class="line end">
+        <button data-action="cancelMemo">キャンセル</button
+        ><button data-action="confirmMemo"></button>
+      </div>
+    </dialog>
+    <dialog id="completed" aria-labelledby="completedTitle">
+      <div class="line">
+        <h2 id="completedTitle">完了した次回メモ</h2>
+        <span class="spacer"></span
+        ><button data-action="closeCompleted" autofocus>閉じる</button>
+      </div>
+      <div id="completedScope"></div>
+      <div id="copyStatus" role="status"></div>
+      <div id="completedError" role="alert"></div>
+      <div id="completedItems"></div>
+    </dialog>
+    <output role="status"></output>
+  </body>
+</html>

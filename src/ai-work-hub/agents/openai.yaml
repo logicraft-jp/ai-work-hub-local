@@ -1,0 +1,4 @@
+interface:
+  display_name: "AI Work Hub"
+  short_description: "現在のプロジェクトを登録し、セッション連携を診断・修復します"
+  default_prompt: "$ai-work-hub でこのプロジェクトの連携状態を確認してください。"

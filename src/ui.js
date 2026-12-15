@@ -1,0 +1,1025 @@
+const $ = (q) => document.querySelector(q);
+const esc = (x) =>
+  String(x ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const icon = (name) =>
+  `<img alt="" width="17" height="17" src="../node_modules/lucide-static/icons/${name}.svg">`;
+const btn = (action, label, i = "", cls = "", id = "") =>
+  `<button data-action="${action}" data-id="${esc(id)}" class="${cls}">${i ? icon(i) : ""}${label}</button>`;
+const ai = (p) => (p === "codex" ? "Codex" : "Claude Code");
+const label = (s) =>
+  s.displayName ||
+  s.title ||
+  ai(s.provider) +
+    " · " +
+    s.nativeId.slice(0, 8) +
+    (s.namespace.endsWith("subagent") ? " / " + s.nativeId.slice(-8) : "");
+const when = (t) =>
+  t
+    ? new Date(t).toLocaleString("ja-JP", {
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "未観測";
+const status = {
+  unknown: "未観測",
+  observed: "応答を観測",
+  running: "処理中",
+  waiting: "承認待ち",
+};
+const drafts = new Map(),
+  marks = new Map();
+let reports = [],
+  state,
+  view = "review",
+  selected,
+  query = "",
+  filter = "",
+  detail = false,
+  undo,
+  timeout,
+  epoch = 0;
+const nav = [
+  ["review", "要確認", "inbox"],
+  ["all", "すべて", "layers"],
+  ["none", "未分類", "folder-input"],
+  ["next", "次回メモ", "notebook-pen"],
+  ["tasks", "タスク", "list-checks"],
+];
+const project = (id) =>
+  state.projects.find((p) => p.id === id)?.name || "未分類";
+const find = (id) => state.sessions.find((s) => s.id === id);
+const needs = (s) => s.attention || s.status === "waiting";
+function message(t, error = false) {
+  const out = $("output");
+  out.textContent = t;
+  out.className = error ? "error" : "show";
+  clearTimeout(timeout);
+  timeout = setTimeout(() => (out.className = ""), 4500);
+}
+async function call(op, args) {
+  const r = await hub.call(op, args);
+  if (!r.ok) throw Error();
+  return r.value;
+}
+function guard(fn) {
+  return async (...args) => {
+    try {
+      await fn(...args);
+    } catch {
+      message(
+        "操作できませんでした。変更の競合や保存先を確認してください。",
+        true,
+      );
+    }
+  };
+}
+async function refresh() {
+  const version = ++epoch;
+  const data = await call("state");
+  if (version !== epoch) return;
+  if (!state && data.setup.pending) {
+    view = "settings";
+    step = data.projects.length ? 2 : 1;
+  }
+  state = data;
+  render();
+}
+function options(id) {
+  return [{ id: "", name: "未分類" }, ...state.projects]
+    .map(
+      (p) =>
+        `<option value="${p.id}" ${p.id === (id || "") ? "selected" : ""}>${esc(p.name)}</option>`,
+    )
+    .join("");
+}
+function sidebar() {
+  const link = ([id, name, i], count = "") =>
+    btn(
+      "nav",
+      `<span>${esc(name)}</span><small>${count}</small>`,
+      i,
+      view === id ? "active" : "",
+      id,
+    );
+  return `<aside><div class="brand">AI Work Hub<small>この Mac の作業一覧</small></div><nav>${nav.map((n) => link(n, n[0] === "review" ? state.sessions.filter(needs).length : n[0] === "next" ? state.sessions.reduce((n, s) => n + pending(s).length, 0) : "")).join("")}</nav><h4>プロジェクト</h4><nav>${state.projects.map((p) => link([p.id, p.name, "folder"])).join("")}${btn("folder", "フォルダを追加", "plus", "subtle")}</nav><footer>${link(["settings", "連携状況", "settings-2"], providers.some((p) => health(p).alert) ? "!" : "")}</footer></aside>`;
+}
+function rows() {
+  return state.sessions.filter(
+    (s) =>
+      (view === "review"
+        ? needs(s)
+        : view === "all"
+          ? true
+          : view === "next"
+            ? pending(s).length
+            : view === "none"
+              ? !s.projectId
+              : s.projectId === view) &&
+      (!filter ||
+        s.provider === filter ||
+        s.status === filter ||
+        (s.status === "running" && filter === "running-" + s.provider)) &&
+      [
+        label(s),
+        s.title,
+        s.nativeId,
+        project(s.projectId),
+        view === "next"
+          ? pending(s)
+              .map((x) => x.text)
+              .join(" ")
+          : "",
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.toLowerCase()),
+  );
+}
+function runningSummary() {
+  const box = $("#runningSummary");
+  const buttons = providers
+    .map((provider) => {
+      const count = state.sessions.filter(
+        (s) => s.provider === provider && s.status === "running",
+      ).length;
+      if (!count) return "";
+      const active = view === "all" && filter === "running-" + provider;
+      return `<button type="button" class="running ${provider}" data-action="runningAI" data-id="${provider}" aria-pressed="${active}" title="${ai(provider)} で処理中のセッションを表示（最後に受信した通知に基づく）">${ai(provider)} 処理中 ${count}件</button>`;
+    })
+    .join("");
+  if (box.innerHTML !== buttons) box.innerHTML = buttons;
+  box.hidden = !buttons;
+}
+const runningBadge = (s) =>
+  `<em class="running ${s.provider}">${ai(s.provider)} 処理中</em>`;
+function badge(s) {
+  const attention = s.attention ? "<em>確認待ち</em>" : "";
+  if (s.status === "running") return attention + runningBadge(s);
+  return (
+    attention +
+    (s.attention && s.status === "observed"
+      ? ""
+      : `<em class="${s.status}">${status[s.status]}</em>`)
+  );
+}
+const completedDialog = $("#completed");
+let completedScope = "";
+const memoDialog = $("#memoDialog");
+let memoEdit,
+  savingMemo = false;
+const pending = (s) => s.nextItems;
+function checklist(s) {
+  return pending(s)
+    .map(
+      ({ id, text }) => `<div class="memoEntry" data-owner="${esc(s.id)}">
+ <label class="memoItem"><input type="checkbox" data-complete="${esc(id)}" data-session="${esc(s.id)}" data-revision="${s.noteRevision}"><span>${esc(text)}</span></label>
+ <div class="memoTools">${btn("copyNext", "コピー", "copy", "", id)}${btn("editNext", "編集", "pencil", "", id)}${btn("deleteNext", "削除", "trash-2", "", id)}</div></div>`,
+    )
+    .join("");
+}
+function openMemo(action, s, itemId, choose = false) {
+  const target = $("#memoTarget");
+  target.hidden = !choose;
+  $("#memoSession").hidden = choose;
+  if (choose) {
+    target.innerHTML =
+      '<option value="">保存先のセッションを選択</option>' +
+      state.sessions
+        .map(
+          (row) =>
+            `<option value="${esc(row.id)}">${esc(project(row.projectId))} · ${ai(row.provider)} · ${esc(label(row))}（${esc(row.nativeId.slice(-6))}）</option>`,
+        )
+        .join("");
+    target.value = s?.id || "";
+  }
+  const item =
+    action === "addNext" ? null : pending(s).find((x) => x.id === itemId);
+  if (!item && action !== "addNext") throw Error();
+  memoEdit = {
+    action,
+    id: s?.id,
+    itemId: item?.id,
+    expectedRevision: s?.noteRevision,
+    mutationId: crypto.randomUUID(),
+  };
+  const deleting = action === "deleteNext",
+    field = $("#memoText"),
+    ok = $("[data-action=confirmMemo]");
+  $("#memoTitle").textContent = deleting
+    ? "この次回メモを削除しますか？"
+    : item
+      ? "次回メモを編集"
+      : "次回メモを追加";
+  $("#memoSession").textContent = s ? label(s) : "";
+  $("#memoHelp").textContent = deleting
+    ? "削除すると完了履歴にも残りません。"
+    : "改行しても1つの項目として保存されます。";
+  $("#memoError").textContent = "";
+  field.value = item?.text || "";
+  field.hidden = deleting;
+  $("#memoPreview").hidden = !deleting;
+  $("#memoPreview").textContent = deleting ? item.text : "";
+  ok.textContent = deleting ? "削除する" : item ? "変更を保存" : "追加する";
+  ok.className = deleting ? "danger" : "primary";
+  memoDialog.showModal();
+  (deleting ? $("[data-action=cancelMemo]") : field).focus();
+}
+memoDialog.addEventListener("input", () => {
+  $("#memoError").textContent = "";
+});
+memoDialog.addEventListener("cancel", (e) => {
+  if (savingMemo) e.preventDefault();
+});
+async function submitMemo() {
+  if (savingMemo || !memoDialog.open) return;
+  const { action, ...payload } = memoEdit,
+    error = $("#memoError"),
+    field = $("#memoText");
+  if (!$("#memoTarget").hidden) {
+    const row = find($("#memoTarget").value);
+    if (!row) {
+      error.textContent = "保存先のセッションを選んでください。";
+      $("#memoTarget").focus();
+      return;
+    }
+    payload.id = row.id;
+    payload.expectedRevision = row.noteRevision;
+  }
+  if (action !== "deleteNext") {
+    payload.text = field.value;
+    if (!payload.text.trim() || [...payload.text].length > 20000) {
+      error.textContent =
+        "空白以外の文字を含め、2万文字以内で入力してください。";
+      field.focus();
+      return;
+    }
+  }
+  savingMemo = true;
+  const buttons = memoDialog.querySelectorAll("button");
+  for (const b of buttons) b.disabled = true;
+  field.readOnly = true;
+  try {
+    await writeNext(action, payload);
+    memoDialog.close();
+    message(
+      action === "deleteNext"
+        ? "次回メモを削除しました"
+        : action === "editNext"
+          ? "次回メモを更新しました"
+          : "次回メモを追加しました",
+    );
+  } catch {
+    error.textContent =
+      "保存できませんでした。入力内容を控え、最新のメモを確認してください。";
+  } finally {
+    savingMemo = false;
+    for (const b of buttons) b.disabled = false;
+    field.readOnly = false;
+  }
+}
+async function writeNext(action, payload) {
+  const { revision } = await call(action, payload);
+  const draft = drafts.get(payload.id);
+  if (draft?.expectedRevision === payload.expectedRevision)
+    draft.expectedRevision = revision;
+  await refresh();
+}
+function historyLink(id = "") {
+  const n = state.completedNext.filter(
+    (item) => !id || item.sessionId === id,
+  ).length;
+  return btn(
+    "showCompleted",
+    "完了済み（" + n + "）",
+    "history",
+    "memoHistory",
+    id,
+  );
+}
+function nextRow(s) {
+  return `<div class="memoGroup ${s.id === selected ? "current" : ""}">${btn("session", `<b>${esc(label(s))}</b><div>${ai(s.provider)} · ${esc(project(s.projectId))}</div>${s.status === "running" ? runningBadge(s) : ""}`, "", "session", s.id)}${checklist(s)}</div>`;
+}
+function noteEditor(s) {
+  return `<div class="line wrap memoTitle"><strong>次回メモ</strong><span class="spacer"></span>${historyLink(s.id)}${btn("addNext", "追加", "plus", "accent", s.id)}</div>
+ ${checklist(s) || "<p>未完了の次回メモはありません。</p>"}`;
+}
+function drawCompleted() {
+  const items = state.completedNext.filter(
+    (item) => !completedScope || item.sessionId === completedScope,
+  );
+  $("#completedScope").textContent = completedScope
+    ? label(find(completedScope))
+    : "すべてのセッション";
+  const rows =
+    items
+      .map((item) => {
+        const s = find(item.sessionId);
+        return `<div class="completedRow"><div><small>${esc(label(s))} · ${esc(project(s.projectId))}</small><div class="completedText">${esc(item.text)}</div><small>${esc(new Date(item.completedAt).toLocaleString("ja-JP"))} 完了</small></div><section class="completedTools">${btn("copyNext", "コピー", "copy", "", item.id)}${btn("reopenNext", "未完了に戻す", "undo-2", "", item.id)}</section></div>`;
+      })
+      .join("") || "<p>完了した次回メモはありません。</p>";
+  const body = $("#completedItems");
+  if (body.innerHTML !== rows) body.innerHTML = rows;
+}
+async function changeNext(s, action, payload) {
+  const error = $("#completedError");
+  error.textContent = "";
+  const warn = (t) =>
+    completedDialog.open ? (error.textContent = t) : message(t, true);
+  if (!s) return;
+  try {
+    await writeNext(action, {
+      id: s.id,
+      expectedRevision: s.noteRevision,
+      ...payload,
+      mutationId: crypto.randomUUID(),
+    });
+  } catch {
+    warn("変更できませんでした。最新のメモを確認してください。");
+    await refresh();
+  }
+}
+
+function list(items) {
+  const heading = nav.find((n) => n[0] === view)?.[1] || project(view);
+  return `<section class="list"><div class="listhead"><div class="line wrap memoListHead"><h1>${esc(heading)} <small>${view === "next" ? items.reduce((n, s) => n + pending(s).length, 0) : items.length}</small></h1>${view === "next" ? historyLink() + (state.sessions.length ? btn("addNext", "追加", "plus", "accent") : "") : ""}</div><div class="line"><input type="search" id="query" placeholder="セッションを検索   ⌘ K" value="${esc(query)}"><select id="filter" aria-label="絞り込み">${[
+    ["", "すべて"],
+    ["codex", "Codex"],
+    ["claude", "Claude Code"],
+    ["running", "処理中"],
+    ...providers.map((p) => ["running-" + p, ai(p) + " 処理中"]),
+    ["waiting", "承認待ち"],
+  ]
+    .map(
+      ([k, l]) =>
+        `<option value="${k}" ${k === filter ? "selected" : ""}>${l}</option>`,
+    )
+    .join("")}</select></div>
+ ${marks.size ? `<div class="line batch">${marks.size}件<select id="batch" aria-label="一括変更先">${options()}</select>${btn("batch", "移動")}${btn("clear", "解除")}</div>` : ""}</div>
+ <div class="scroll">${items.map((s) => (view === "next" ? nextRow(s) : `<div class="row ${s.id === selected ? "current" : ""}"><input aria-label="${esc(label(s))}を選択" type="checkbox" data-mark="${s.id}" ${marks.has(s.id) ? "checked" : ""}>${btn("session", `<b>${esc(label(s))}</b><div>${ai(s.provider)}　·　${esc(project(s.projectId))}</div><div class="line sessionStatus">${badge(s)}<time>${when(s.lastObservedAt || s.sourceUpdatedAt)}</time></div>`, "", "session", s.id)}</div>`)).join("") || `<div class="empty">${icon("circle-check")}${filter.startsWith("running-") && !query ? ai(filter.slice(8)) + " で処理中のセッションはありません" : view === "next" && !query && !filter ? "未完了の次回メモはありません" : view === "review" && !query && !filter ? "要確認はありません" : "該当するセッションはありません"}${btn("all", "すべてを見る")}</div>`}</div><div class="keys">↑ ↓ 選択　 Enter 詳細　 Esc 一覧</div></section>`;
+}
+function taskList(s) {
+  const tasks = state.tasks.filter((t) => !s || t.sessionId === s.id);
+  return `<div class="line"><input id="newTask" placeholder="タスク名" maxlength="1000">${btn("addTask", "追加", "plus")}</div>${tasks
+    .map(
+      (t) =>
+        `<div class="line task"><select aria-label="タスクの状態" data-progress="${t.id}">${[
+          ["todo", "未着手"],
+          ["doing", "進行中"],
+          ["done", "完了"],
+        ]
+          .map(
+            ([v, l]) =>
+              `<option value="${v}" ${v === t.status ? "selected" : ""}>${l}</option>`,
+          )
+          .join(
+            "",
+          )}</select><div class="${t.status === "done" ? "done" : ""}">${esc(t.title)}<small>${esc(project(t.projectId))}${s && s.projectId !== t.projectId ? " · 所属が異なります" : ""}</small></div>${!s && t.sessionId ? btn("related", esc(label(find(t.sessionId))), "", "link", t.sessionId) : ""}</div>`,
+    )
+    .join("")}`;
+}
+function panel(s) {
+  if (!s)
+    return '<article class="empty">セッションを選択してください</article>';
+  const d = drafts.get(s.id) || s.notes;
+  return `<article class="scroll"><div class="line top wrap">${btn("back", "一覧", "arrow-left", "back")}${badge(s)}<span class="spacer"></span>${s.namespace === s.provider ? btn("open", "元の会話を開く", "external-link") : ""}</div>
+ <h1>${esc(label(s))}</h1><p>${ai(s.provider)}　·　${s.lastObservedAt ? "最終観測　" + when(s.lastObservedAt) : "履歴の更新　" + when(s.sourceUpdatedAt)}</p>
+ <p>作業フォルダ　${esc(s.folder)}</p>
+ <details id="rename"><summary>${!s.displayName && !s.title ? "タイトル取得待ち · " : ""}表示名を編集</summary><p>取得名　${esc(s.title || "未命名")}<br>${esc(s.nativeId)}${s.archived ? " · アーカイブ済み" : ""}</p><div class="line"><input id="name" placeholder="空欄で取得名に戻す" value="${esc(s.displayName)}">${btn("rename", "反映")}</div></details>
+ <div class="line assignment">所属<select id="project">${options(s.projectId)}</select><small>${s.assignmentMode === "manual" ? "手動" : "自動"}</small><span class="spacer"></span>${s.attention ? btn("review", "確認済みにする", "check", "accent", s.resultRevision) : ""}</div>
+ <hr><form><label>自由メモ<textarea id="free" placeholder="気づいたことや判断の理由">\n${esc(d.free)}</textarea></label>
+ <div class="line"><small>${drafts.has(s.id) ? "未保存" : s.noteRevision ? "保存済み · 第" + s.noteRevision + "版" : "この Mac にのみ保存"}</small><span class="spacer"></span>${btn("save", "自由メモを保存", "check", "primary")}</div></form><hr>${noteEditor(s)}
+ <hr><h3>関連タスク</h3>${taskList(s)}</article>`;
+}
+let step = 1;
+const providers = ["codex", "claude"];
+const statuses = {
+  missing: [
+    "初期設定が必要です",
+    "登録したフォルダの作業を自動で受け取るため、連携を設定してください。",
+  ],
+  uninstalled: [
+    "見つかりません",
+    "この Mac にアプリをインストールしてから、もう一度確認してください。",
+  ],
+  invalid: [
+    "設定を読み取れません",
+    "設定の形式やアクセス権を確認してください。元のファイルは変更していません。",
+  ],
+  conflict: [
+    "設定が重複しています",
+    "以前の連携や個別の設定を確認してください。二重に記録しないよう、追加を止めています。",
+  ],
+  untrusted: [
+    "Codex で許可してください",
+    "Codex の「設定 → Hooks」で AI Work Hub Local.app と codex --registered を含む4件を確認し、信頼してください。戻ると再確認します。",
+  ],
+  disabled: [
+    "連携が無効です",
+    "AI 側の設定で AI Work Hub Local の通知を有効にしてください。",
+  ],
+  unknown: [
+    "状態を確認できません",
+    "アプリの起動とフォルダへのアクセスを確認し、再度お試しください。",
+  ],
+  broken: [
+    "収集設定を読み取れません",
+    "保存先の discovery.json をバックアップから復元して再起動してください。",
+  ],
+  paused: ["収集を停止中", "プロジェクト管理から収集を再開できます。"],
+  legacy: [
+    "個別設定を確認してください",
+    "以前の連携設定が残っています。共通設定への切り替え手順を確認してください。",
+  ],
+  checking: ["確認しています…", ""],
+};
+function activeProjects() {
+  return state.projects.filter(
+    (f) => !state.discoveryRoot?.paused.includes(f.id),
+  );
+}
+function health(p) {
+  const active = activeProjects(),
+    data = state.setup.results[p] || { status: "checking" };
+  const records = state.connections.filter(
+    (c) => c.provider === p && active.some((f) => f.path === c.path),
+  );
+  const latest = records
+    .map((c) => c.lastHookAt)
+    .filter(Boolean)
+    .sort()
+    .at(-1);
+  const error = records.some((c) => c.error);
+  const ready = data.status === "ready";
+  const [title, hint] = ready
+    ? error
+      ? [
+          "一覧の更新を確認してください",
+          "フォルダへのアクセスを確認し、詳細設定から一覧を照合してください。",
+        ]
+      : latest
+        ? [
+            "受信済み",
+            (p === "codex" ? "信頼済み 4 / 4　·　" : "") +
+              "最終受信　" +
+              when(latest),
+          ]
+        : [
+            "設定済み · 初回受信待ち",
+            "登録先で新しいセッションを始めると、ここに最終受信日時が表示されます。" +
+              (p === "claude"
+                ? " 初回はフォルダを信頼するか確認されることがあります。"
+                : ""),
+          ]
+    : statuses[data.status] || statuses.unknown;
+  return {
+    ...data,
+    title,
+    hint,
+    latest,
+    ready,
+    alert:
+      error ||
+      (!ready &&
+        !["uninstalled", "paused", "checking"].includes(data.status) &&
+        !(
+          data.status === "missing" &&
+          state.setup.deferred.includes(p) &&
+          !data.count &&
+          !latest
+        )),
+  };
+}
+function connection(p) {
+  const h = health(p),
+    id = h.status;
+  let action = "";
+  if (id === "missing" && state.packaged)
+    action = btn("install", "連携を設定", "link", "primary", p);
+  if (p === "codex" && ["untrusted", "disabled"].includes(id))
+    action = btn("openCodex", "Codex を開く", "external-link", "primary");
+  if (["invalid", "conflict"].includes(id) && !h.issues?.length)
+    action = btn("showConfig", "設定ファイルを表示", "folder-open", "", p);
+  const rows = state.projects
+    .map((f) => {
+      const c = state.connections.find(
+          (x) => x.provider === p && x.path === f.path,
+        ),
+        issue = h.issues?.find((x) => x.id === f.id);
+      return `<div class="checkrow"><b>${esc(f.name)}</b><span>${state.discoveryRoot?.paused.includes(f.id) ? "停止中" : issue ? esc(statuses[issue.status]?.[0] || "要確認") : c?.error ? "照合エラー" : c?.lastHookAt ? "受信 " + when(c.lastHookAt) : "未受信"} · ${c?.lastSuccessAt ? "一覧取得済み " + when(c.lastSuccessAt) : "一覧未取得"}</span></div>`;
+    })
+    .join("");
+  return `<section class="card provider" data-provider="${p}" data-status="${id}"><div class="line wrap"><strong>${ai(p)}</strong><span class="pill ${h.alert ? "warn" : h.ready ? "ok" : ""}">${esc(h.title)}</span></div>
+ ${h.hint ? `<p>${esc(h.hint)}</p>` : ""}
+ ${h.issues?.length && ["conflict", "invalid", "disabled"].includes(id) ? `<p>対象　${h.issues.map((x) => esc(project(x.id))).join("、")}</p>` : ""}
+ ${action}<details id="info-${p}"><summary>詳細を表示</summary>
+ <p>共通 Hook　${h.count ?? "—"} / 4${p === "codex" && Number.isInteger(h.trusted) ? "　信頼済み " + h.trusted + " / 4" : ""}</p>
+ ${rows}</details></section>`;
+}
+function skillPanel() {
+  return `<section class="card skillPanel"><h3>AI Work Hub 連携スキル</h3>
+ <p>使う AI に追加すると、会話から「このプロジェクトを登録」「連携を確認」と依頼できます。</p>
+ ${providers.map((p) => `<div class="line wrap"><b>${ai(p)}</b><code>${p === "codex" ? "$" : "/"}ai-work-hub</code><span class="spacer"></span>${state.skills[p] === "ready" ? '<span class="pill ok">追加済み</span>' : state.skills[p] === "conflict" ? "同名の設定を確認してください" : btn("installSkill", "スキルを追加", "plus", "accent", p)}</div>`).join("")}
+ <label><input type="checkbox" id="invitesEnabled" ${state.invitesEnabled ? "checked" : ""}/> セッション開始時に未登録のプロジェクトを案内する</label>
+ <small>ホームフォルダそのもの、一時フォルダ、停止中・非表示の場所は対象外です。非表示は「未登録プロジェクトを検索」で解除できます。</small></section>`;
+}
+function invitePanel() {
+  const box = $("#invite"),
+    row = state.invite;
+  box.hidden = !row;
+  box.innerHTML = row
+    ? `<div class="inviteTitle"><strong>${ai(row.provider)} の作業場所を Hub に登録しますか？${row.count > 1 ? "（残り" + row.count + "件）" : ""}</strong><span>${esc(row.root)}</span><small>このフォルダと配下の過去のセッションも取得します。会話本文は保存しません。</small></div>
+ <div class="line wrap">${btn("hideInvite", "今後表示しない", "", "", row.id)}${btn("skipInvite", "今回はスキップ", "", "", row.id)}${btn("registerInvite", "登録する", "folder-plus", "primary", row.id)}</div>`
+    : "";
+}
+function integrations() {
+  return `<div class="line wrap"><h3>AI との連携</h3><span class="spacer"></span>${state.setup.busy ? "確認中…" : btn("diagnose", "もう一度確認", "refresh-cw")}</div>
+ ${providers.map(connection).join("")}
+ <small>最終確認　${when(state.setup.checkedAt)}　·　登録先での受信は自動で反映されます。</small>${skillPanel()}`;
+}
+let historyDays = 0;
+function historySummary() {
+  if (state.historyBusy) return "過去のセッションを取得中…";
+  const r = state.historyStatus;
+  if (!r) return "";
+  const scope = !r.ids
+    ? "全プロジェクト"
+    : r.ids.length === 1
+      ? project(r.ids[0])
+      : r.ids.length + "プロジェクト";
+  const prefix =
+    esc(scope) + " · " + (r.days ? "過去" + r.days + "日" : "全期間") + "　";
+  if (r.error)
+    return (
+      prefix + "取得できませんでした。登録先を確認して再試行してください。"
+    );
+  return (
+    prefix +
+    "新規 " +
+    r.imported +
+    "件（Codex " +
+    r.codex +
+    "件、Claude Code " +
+    r.claude +
+    "件）" +
+    (r.failed.length
+      ? "　" +
+        r.failed.map(ai).join("・") +
+        " の取得に失敗しました。再試行してください。"
+      : "")
+  );
+}
+function historyButton(id = "") {
+  return (
+    '<button data-action="backfill" data-id="' +
+    esc(id) +
+    '" ' +
+    (state.historyBusy ? "disabled" : "") +
+    ">" +
+    (id ? "履歴を取得" : "全プロジェクトの履歴を取得") +
+    "</button>"
+  );
+}
+function folders() {
+  const registered = state.discoveryRoot?.mode === "registered";
+  return `<section class="card folders"><div class="line wrap"><h3>プロジェクト管理</h3><span class="spacer"></span>${btn("findProjects", "未登録プロジェクトを検索", "search", "accent")}${btn("folder", "フォルダを選択", "folder-plus", "primary")}</div>
+ <p>1フォルダが1プロジェクトです。⌘ キーで複数選択できます。配下の作業は最も近い登録先に入ります。新規登録時は過去のセッションも取得します。会話本文は保存しません。</p>
+ ${registered && activeProjects().length ? `<div class="line wrap"><label>取得期間 <select id="backfillDays">${[0, 7, 30, 90].map((d) => `<option value="${d}" ${d === historyDays ? "selected" : ""}>${d ? "過去" + d + "日" : "全期間"}</option>`).join("")}</select></label>${historyButton()}</div><small>収集中のプロジェクトに未取得の履歴だけを追加します。既存のメモや所属は変わりません。</small>` : ""}
+ <p role="status" id="historyStatus">${historySummary()}</p>
+ ${state.projects.map((p) => `<div class="projectrow"><div><b>${esc(p.name)}</b><small>${esc(p.path)}</small></div>${registered && !state.discoveryRoot.paused.includes(p.id) ? historyButton(p.id) : ""}${state.discoveryRoot ? btn("toggleProject", state.discoveryRoot.paused.includes(p.id) ? "収集を再開" : "収集を停止", "", "", p.id) : ""}</div>`).join("")}</section>`;
+}
+function wizard() {
+  const done = providers.filter((p) => health(p).ready);
+  const next = btn("step", "次へ", "arrow-right", "primary", step + 1);
+  const back = btn("step", "戻る", "arrow-left", "", step - 1);
+  return `<div class="wizard"><h1>初回設定</h1><div class="steps">${["登録", "連携", "確認"].map((s, i) => `<span class="${i + 1 === step ? "now" : ""}">${i + 1}　${s}</span>`).join("")}</div>
+ ${
+   step === 1
+     ? `<h2>どのプロジェクトを管理しますか？</h2><p>選んだフォルダの作業情報をこの Mac に保存します。会話本文は保存しません。</p>${folders()}${activeProjects().length ? next : ""}`
+     : step === 2
+       ? `<h2>使う AI を設定しましょう</h2><p>使わない AI の設定は後からでも行えます。</p>${integrations()}<div class="line end">${back}${state.setup.busy ? "" : done.length ? next : btn("step", "連携を後で設定", "", "", 3)}</div>`
+       : `<h2>${done.length ? "プロジェクトの準備ができました" : "プロジェクトを登録しました"}</h2><p>登録したプロジェクト　${state.projects.length}件</p>
+ ${providers.map((p) => `<div class="checkrow"><b>${ai(p)}</b><span>${esc(health(p).title)}</span></div>`).join("")}
+ <p>${done.length ? "設定した AI で登録先の作業を始めてください。" : "「連携状況」で AI の設定を完了すると、自動収集が始まります。"}</p><div class="line end">${back}${btn("finish", "利用を開始する", "check", "primary")}</div>`
+ }
+ </div>`;
+}
+function settings() {
+  const setup = state.setup.pending;
+  return `<article class="wide scroll"><div class="content">${setup ? wizard() : `<h1>連携状況</h1>${integrations()}${folders()}`}
+ <details id="storage" class="card"><summary>起動・保存設定</summary><p>${esc(state.dir)}</p><div class="line wrap">${btn("reveal", "Finder で表示")}${btn("backup", "バックアップ")}${btn("restore", "復元")}</div>${state.packaged ? `<p><label><input id="login" type="checkbox" ${state.login ? "checked" : ""}> ログイン時に開く</label></p>` : ""}</details>
+ <details id="advanced" class="card"><summary>詳細設定・トラブルシューティング</summary>
+ <p>受信できないときは、登録したフォルダで新しい会話を開始し、収集が停止中でないか確認してください。Claude Code ではフォルダの信頼、Codex では「設定 → Hooks」を確認します。</p>
+ <p>設定が重複した場合は、旧版とプロジェクト別の連携を確認し、同じ通知を送る設定を一つにします。既存設定の退避先は保存先の config-backups フォルダです。</p>
+ <div class="line wrap">${btn("scan", state.scanning ? "照合中…" : "一覧を照合", "refresh-cw")}${btn("check", "設定の重複を確認", "check-check")}</div>
+ ${reports.map((r) => `<p>${esc(r.name)} · ${ai(r.provider)}　旧 ${r.legacy}件 ／ ローカル ${r.local}件 ／ 重複 ${r.duplicates.length}件 ${r.invalid ? "設定を読み取れません" : ""}</p>`).join("")}
+ <p>セッションを特定できない通知　${state.unresolved}件</p></details></div></article>`;
+}
+function render() {
+  const main = $("main"),
+    focus = document.activeElement,
+    old = focus.id,
+    pos = focus.selectionStart,
+    end = focus.selectionEnd;
+  const kept = [...document.querySelectorAll("details[open]")].map((x) => x.id);
+  const sc = [...document.querySelectorAll(".scroll")].map((x) => x.scrollTop);
+  const values = ["name", "newTask", "batch"].map((id) => [
+    id,
+    $("#" + id)?.value,
+  ]);
+  const items = rows();
+  if (!items.some((s) => s.id === selected)) selected = items[0]?.id;
+  const renderKey = view === "settings" ? view + step : view + selected;
+  const same = main.dataset.key === renderKey;
+  main.dataset.key = renderKey;
+  if (completedDialog.open) drawCompleted();
+  runningSummary();
+  invitePanel();
+  const warning = providers.find((p) => health(p).alert);
+  const banner = $("#warning");
+  banner.hidden = !warning || view === "settings";
+  banner.innerHTML = banner.hidden
+    ? ""
+    : esc(ai(warning)) +
+      " の連携に確認が必要です。" +
+      btn("diagnosticHelp", "確認する");
+  document.body.classList.toggle("warning", !banner.hidden);
+  main.classList.toggle("detail", detail && !!selected);
+  main.innerHTML =
+    sidebar() +
+    (view === "settings"
+      ? settings()
+      : view === "tasks"
+        ? `<article class="wide scroll"><div class="content"><h1>タスク</h1>${taskList()}</div></article>`
+        : list(items) + panel(find(selected)));
+  if (same) {
+    for (const id of kept) if ($("#" + id)) $("#" + id).open = true;
+    for (const [id, val] of values)
+      if (val !== undefined && $("#" + id)) $("#" + id).value = val;
+  }
+  document.querySelectorAll(".scroll").forEach((x, i) => {
+    if (same || i === 0) x.scrollTop = sc[i] || 0;
+  });
+  const target = old && document.getElementById(old);
+  if (target && (same || old === "query")) {
+    target.focus({ preventScroll: true });
+    if (pos != null) target.setSelectionRange(pos, end);
+  }
+}
+function navigate(next, id, selection = "") {
+  view = next;
+  selected = id;
+  detail = !!id;
+  query = "";
+  filter = selection;
+  marks.clear();
+  $("main").classList.remove("menu");
+  render();
+}
+async function move(ids, projectId, expectedRevisions) {
+  const result = await call("move", {
+    ids,
+    projectId: projectId || null,
+    expectedRevisions,
+  });
+  marks.clear();
+  undo = result.operationId;
+  await refresh();
+  message("所属を変更しました。⌘ Z で元に戻す");
+}
+document.addEventListener("submit", (e) => e.preventDefault());
+$("#menu").innerHTML = icon("panel-left");
+document.addEventListener(
+  "click",
+  guard(async (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    e.preventDefault();
+    const { action, id } = b.dataset,
+      s = find(selected);
+    if (b.id === "menu") return $("main").classList.toggle("menu");
+    switch (action) {
+      case "addNext":
+        return openMemo(action, find(id || selected), undefined, !id);
+      case "editNext":
+      case "deleteNext":
+        return openMemo(
+          action,
+          find(b.closest(".memoEntry").dataset.owner),
+          id,
+        );
+      case "cancelMemo":
+        if (!savingMemo) memoDialog.close();
+        return;
+      case "confirmMemo":
+        return submitMemo();
+      case "copyNext": {
+        const completed = !!b.closest("#completed");
+        let result = "次回メモをコピーしました";
+        try {
+          await call(action, {
+            id: b.closest(".memoEntry")?.dataset.owner,
+            itemId: id,
+            completed,
+          });
+        } catch {
+          result = "コピーできませんでした";
+        }
+        if (completed) $("#copyStatus").textContent = result;
+        else message(result, result.includes("できません"));
+        return;
+      }
+      case "showCompleted":
+        $("#copyStatus").textContent = "";
+        completedScope = id;
+        $("#completedError").textContent = "";
+        drawCompleted();
+        completedDialog.showModal();
+        $("#completedItems").scrollTop = 0;
+        return;
+      case "closeCompleted":
+        return completedDialog.close();
+      case "reopenNext": {
+        const item = state.completedNext.find((x) => x.id === id);
+        if (item)
+          return changeNext(find(item.sessionId), "reopenNext", { itemId: id });
+        return;
+      }
+      case "installSkill":
+        await call("installSkill", { provider: id });
+
+        break;
+      case "registerInvite":
+      case "skipInvite":
+      case "hideInvite": {
+        const choice = {
+          registerInvite: "register",
+          skipInvite: "skip",
+          hideInvite: "hide",
+        }[action];
+        await call("decideInvite", { id, choice });
+        if (choice === "register")
+          message("登録しました。履歴の取得結果は「連携状況」で確認できます。");
+        break;
+      }
+      case "findProjects":
+        return openFinder();
+      case "step":
+        step = Number(id);
+        return render();
+      case "diagnose":
+        await call("diagnose");
+        break;
+      case "install":
+        try {
+          await call(action, { provider: id });
+        } catch {
+          message(
+            "追加できませんでした。設定やアクセス権を確認し、もう一度診断してください。",
+            true,
+          );
+        }
+        break;
+      case "finish":
+        await call("finish");
+        step = 1;
+        await refresh();
+        return navigate("review");
+      case "openCodex":
+      case "showConfig":
+        await call(action, { provider: id });
+        return;
+      case "diagnosticHelp":
+        if (state.setup.pending) step = 2;
+        if (!state.setup.busy) void guard(() => call("diagnose"))();
+        return navigate("settings");
+      case "runningAI":
+        return navigate("all", undefined, "running-" + id);
+      case "nav":
+        if (id === "settings" && !state.setup.busy)
+          void guard(() => call("diagnose"))();
+        return navigate(id);
+      case "all":
+        return navigate("all");
+      case "back":
+        detail = false;
+        return render();
+      case "session":
+        selected = id;
+        detail = true;
+        return render();
+      case "related":
+        return navigate("all", id);
+      case "clear":
+        marks.clear();
+        return render();
+      case "batch":
+        return move(
+          [...marks.keys()],
+          $("#batch").value,
+          Object.fromEntries(marks),
+        );
+      case "save": {
+        const draft = drafts.get(s.id) || {
+          free: s.notes.free,
+          expectedRevision: s.noteRevision,
+        };
+        await call("note", {
+          id: s.id,
+          ...draft,
+          mutationId: crypto.randomUUID(),
+        });
+        drafts.delete(s.id);
+
+        message("メモを保存しました");
+        break;
+      }
+      case "rename":
+        await call("renameSession", {
+          id: s.id,
+          displayName: $("#name").value,
+        });
+        break;
+      case "review":
+        await call("review", { id: s.id, resultRevision: Number(id) });
+        detail = false;
+        message("結果を確認済みにしました");
+        break;
+      case "addTask": {
+        const title = $("#newTask").value.trim();
+        if (!title) return $("#newTask").focus();
+        await call("task", {
+          title,
+          sessionId: s?.id || null,
+          projectId: s?.projectId || null,
+        });
+        $("#newTask").value = "";
+        break;
+      }
+      case "open":
+        await call("open", { id: s.id });
+        return;
+      case "check":
+        reports = await call("check");
+        return render();
+      case "backup":
+        await call(action);
+        return message("backups フォルダに保存しました");
+      case "restore":
+        if (await call(action)) {
+          drafts.clear();
+          marks.clear();
+          undo = null;
+          message("復元しました");
+        }
+        break;
+      case "backfill":
+        await call(action, { id: id || null, days: historyDays });
+        break;
+      case "toggleProject":
+        await call(action, { id });
+        break;
+      case "folder":
+        reports = [];
+        if (await call(action)) {
+          if (state.setup.pending) step = 1;
+          navigate("settings");
+        }
+        break;
+      case "reveal":
+      case "scan":
+        await call(action);
+        break;
+      default:
+        return;
+    }
+    await refresh();
+  }),
+);
+document.addEventListener("input", (e) => {
+  const el = e.target;
+  if (el.id === "query") {
+    query = el.value;
+    render();
+  }
+  if (el.id === "free") {
+    drafts.set(selected, {
+      free: $("#free").value,
+
+      expectedRevision:
+        drafts.get(selected)?.expectedRevision ?? find(selected).noteRevision,
+    });
+    $("form .line small").textContent = "未保存";
+  }
+});
+document.addEventListener(
+  "change",
+  guard(async (e) => {
+    const el = e.target,
+      { mark } = el.dataset;
+    if (el.dataset.complete !== undefined) {
+      return changeNext(find(el.dataset.session), "completeNext", {
+        itemId: el.dataset.complete,
+        expectedRevision: Number(el.dataset.revision),
+      });
+    }
+    if (el.id === "backfillDays") historyDays = Number(el.value);
+    if (mark) {
+      el.checked
+        ? marks.set(mark, find(mark).assignmentRevision)
+        : marks.delete(mark);
+      render();
+    }
+    if (el.dataset.progress) {
+      const t = state.tasks.find((t) => t.id === el.dataset.progress);
+      await call("task", {
+        id: t.id,
+        status: el.value,
+        expectedRevision: t.revision,
+      });
+      await refresh();
+    }
+
+    if (el.id === "filter") {
+      filter = el.value;
+      render();
+    }
+    if (el.id === "project")
+      await move([selected], el.value, {
+        [selected]: find(selected).assignmentRevision,
+      });
+    if (el.id === "invitesEnabled") {
+      await call("toggleInvites", { enabled: el.checked });
+      await refresh();
+    }
+    if (el.id === "login") {
+      await call("login", { enabled: el.checked });
+      await refresh();
+    }
+  }),
+);
+document.addEventListener(
+  "keydown",
+  guard(async (e) => {
+    if (memoDialog.open) {
+      if (e.metaKey && ["s", "Enter"].includes(e.key)) {
+        e.preventDefault();
+        if (memoEdit.action !== "deleteNext") await submitMemo();
+      }
+      return;
+    }
+    if ($("#finder").open || completedDialog.open) return;
+    if (e.metaKey && e.key === "s") {
+      e.preventDefault();
+      $("[data-action=save]")?.click();
+    }
+    if (e.metaKey && ["f", "k"].includes(e.key)) {
+      e.preventDefault();
+      detail = false;
+      render();
+      $("#query")?.focus();
+    }
+    if (
+      e.key === "Enter" &&
+      e.target === document.body &&
+      $(".current button")
+    ) {
+      $(".current button").click();
+      return;
+    }
+    if (e.key === "Escape") {
+      detail = false;
+      $("main").classList.remove("menu");
+      render();
+    }
+    if (e.key === "Enter" && e.target.id === "newTask")
+      $("[data-action=addTask]").click();
+    if (e.key === "Enter" && e.target.id === "name")
+      $("[data-action=rename]").click();
+    if (e.target.matches("input,textarea,select")) return;
+    if (e.metaKey && e.key === "z" && undo) {
+      await call("undoMove", { operationId: undo });
+      undo = null;
+      await refresh();
+      message("所属を元に戻しました");
+    }
+    if (["ArrowDown", "ArrowUp"].includes(e.key) && $(".session")) {
+      e.preventDefault();
+      const items = rows(),
+        index = items.findIndex((s) => s.id === selected);
+      selected =
+        items[index + (e.key === "ArrowDown" ? 1 : -1)]?.id || selected;
+      render();
+      $(".current button")?.focus();
+    }
+  }),
+);
+hub.onChange(guard(refresh));
+guard(refresh)();
