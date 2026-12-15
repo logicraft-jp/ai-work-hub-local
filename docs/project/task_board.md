@@ -9,3 +9,4 @@
 | QA-002 | Ready | P1 | DATA | store | イベント順序と復元のテスト対応を確認する | SETUP-001 | [個票](tasks/QA-002_store.md) |
 | UI-001 | Done | P1 | UI | renderer | 一覧でプロジェクトを色分けする | None | [個票](tasks/UI-001_project_colors.md) |
 | UI-002 | Done | P1 | UI | renderer | RGB・HEX でプロジェクト色を指定する | UI-001 | [個票](tasks/UI-002_custom_colors.md) |
+| FIX-001 | Done | P1 | DATA | store | 子の応答待ち中に親を処理中と表示する | SETUP-001 | [個票](tasks/FIX-001_parent.md) |

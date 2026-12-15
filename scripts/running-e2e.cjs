@@ -23,7 +23,7 @@ const db = require("../src/store.cjs").openStore(dir);
 db.action("folder", { name: "見本プロジェクト", path: cwd });
 require("../src/discovery.cjs").save(dir, { mode: "registered", paused: [] });
 let sequence = 0;
-const event = (provider, id, kind) =>
+const event = (provider, id, kind, extra = {}) =>
   db.ingest(provider, {
     cwd,
     session_id: id,
@@ -31,6 +31,7 @@ const event = (provider, id, kind) =>
     hook_event_name: kind,
     timestamp: new Date(Date.now() + sequence++).toISOString(),
     observation_id: "event-" + sequence,
+    ...extra,
   });
 for (const [provider, id, title] of [
   ["codex", "codex-one", "商品一覧の見直し"],
@@ -57,6 +58,7 @@ async function run() {
     const active = (provider) =>
       p.locator('header [data-action=runningAI][data-id="' + provider + '"]');
     await expect(p.locator("header [data-action=runningAI]")).toHaveCount(0);
+    event("codex", "codex-one", "Stop", { turn_id: "previous-turn" });
     event("codex", "codex-one", "UserPromptSubmit");
     await expect(active("codex")).toBeVisible();
     await expect(active("codex")).toContainText("Codex");
@@ -72,7 +74,34 @@ async function run() {
     await expect(p.locator(".session")).toHaveCount(2);
     for (const badge of await p.locator(".session em.running").all())
       await expect(badge).toHaveText("Codex 処理中");
+    const parent = db
+      .snapshot()
+      .sessions.find((s) => s.nativeId === "codex-one");
+    const parentRow = p.locator('.session[data-id="' + parent.id + '"]');
+    await parentRow.click();
     await expect(p.locator("article em.running")).toHaveText("Codex 処理中");
+    const reviewTab = p.locator("aside [data-action=nav][data-id=review]");
+    await expect(reviewTab.locator("small")).toHaveText("0");
+    for (const kind of ["SubagentStart", "SubagentStop"]) {
+      event("codex", "codex-one", kind, {
+        agent_id: "child",
+        thread_id: "child-thread",
+      });
+      await expect(
+        p.locator(".session").getByText("確認待ち", { exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        p.locator("article").getByText("確認待ち", { exact: true }),
+      ).toHaveCount(0);
+      await expect(p.locator("article [data-action=review]")).toHaveCount(0);
+      assert.equal(
+        db.snapshot().sessions.find((s) => s.nativeId === "codex-one").status,
+        "running",
+      );
+    }
+    await expect(reviewTab.locator("small")).toHaveText("1");
+    await reviewTab.click();
+    await expect(parentRow).toHaveCount(0);
     await active("claude").click();
     await expect(p.locator("#filter")).toHaveValue("running-claude");
     await expect(p.locator(".session")).toHaveCount(1);
@@ -122,6 +151,14 @@ async function run() {
     await expect(active("codex")).toContainText("1");
     event("codex", "codex-two", "Stop");
     await expect(p.locator("header [data-action=runningAI]")).toHaveCount(0);
+    await p.locator("#menu").click();
+    await reviewTab.click();
+    await expect(parentRow).toContainText("確認待ち");
+    await parentRow.click();
+    await expect(
+      p.locator("article").getByText("確認待ち", { exact: true }),
+    ).toHaveCount(1);
+    await expect(p.locator("article [data-action=review]")).toHaveCount(1);
     assert.deepEqual(errors, []);
     assert.equal(
       db.snapshot().sessions.filter((s) => s.status === "running").length,

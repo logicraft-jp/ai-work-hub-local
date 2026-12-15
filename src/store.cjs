@@ -281,7 +281,9 @@ function openStore(directory) {
         nextItems: pending.get(s.id) || [],
         notes: { free: s.free_note, next: s.next_note },
         noteRevision: s.note_revision,
-        attention: s.result_revision > s.reviewed_revision,
+        // Keep earlier results unreviewed while the current turn is running.
+        attention:
+          s.status !== "running" && s.result_revision > s.reviewed_revision,
       })),
       completedNext: all(
         "SELECT id,session_id AS sessionId,text,completed_at AS completedAt FROM completed_next ORDER BY completed_at DESC,rowid DESC",

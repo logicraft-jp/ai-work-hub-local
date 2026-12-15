@@ -92,6 +92,7 @@ test("duplicate and delayed old Stop preserve newest execution and result review
   let s = f.store.snapshot().sessions[0];
   assert.equal(s.status, "running");
   assert.equal(s.resultRevision, 1);
+  assert.equal(s.attention, false);
   f.store.action("review", { id: s.id, resultRevision: 1 });
   f.hook("Stop", { turn_id: "new", observation_id: "stop-new" });
   f.store.action("review", { id: s.id, resultRevision: 1 });
@@ -99,6 +100,49 @@ test("duplicate and delayed old Stop preserve newest execution and result review
   assert.equal(s.status, "observed");
   assert.equal(s.resultRevision, 2);
   assert.equal(s.attention, true);
+});
+test("parent retains unreviewed results while waiting for a child and exposes them after completion", (t) => {
+  const f = fixture(t);
+  for (const provider of ["codex", "claude"]) {
+    const parent = (hook_event_name, extra = {}) =>
+      f.store.ingest(provider, {
+        cwd: f.folder,
+        session_id: "parent",
+        hook_event_name,
+        ...extra,
+      });
+    const state = () =>
+      f.store
+        .snapshot()
+        .sessions.find(
+          (s) =>
+            s.provider === provider &&
+            s.namespace === provider &&
+            s.nativeId === "parent",
+        );
+    parent("UserPromptSubmit", { turn_id: "old" });
+    parent("Stop", { turn_id: "old" });
+    assert.equal(state().attention, true);
+    parent("UserPromptSubmit", { turn_id: "new" });
+    const revision = state().resultRevision;
+    for (const hook_event_name of ["SubagentStart", "SubagentStop"]) {
+      parent(hook_event_name, { agent_id: "child", thread_id: "child-thread" });
+      assert.equal(state().status, "running");
+      assert.equal(state().attention, false);
+      assert.equal(state().resultRevision, revision);
+      assert.equal(state().reviewedRevision, 0);
+    }
+    f.restart();
+    assert.equal(state().status, "running");
+    assert.equal(state().attention, false);
+    parent("PermissionRequest");
+    assert.equal(state().status, "waiting");
+    assert.equal(state().attention, true);
+    parent("Stop", { turn_id: "new" });
+    assert.equal(state().status, "observed");
+    assert.equal(state().attention, true);
+    assert.equal(state().resultRevision, revision + 1);
+  }
 });
 test("Claude no turn results remain separately reviewable with durable capture IDs", (t) => {
   const f = fixture(t);
