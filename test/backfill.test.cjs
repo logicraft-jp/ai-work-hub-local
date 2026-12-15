@@ -141,3 +141,25 @@ test("backfill respects longest registered owner and rejects stale project IDs a
   );
   assert.equal(f.db.snapshot().sessions[0].projectId, f.child.id);
 });
+
+for (const op of ["backfill", "refreshMetadata"]) {
+  test(
+    op + " confirms unnamed Codex hooks without changing their results",
+    (t) => {
+      const f = fixture(t);
+      f.db.ingest("codex", {
+        hook_event_name: "Stop",
+        session_id: "a",
+        turn_id: "turn",
+        cwd: f.project.path,
+      });
+      const before = f.db.snapshot();
+      assert.equal(before.sessions[0].archived, null);
+      f.db.action(op, {
+        groups: [f.group([f.item("a", { updatedAt: null })])],
+      });
+      before.sessions[0].archived = false;
+      assert.deepEqual(f.db.snapshot(), before);
+    },
+  );
+}

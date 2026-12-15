@@ -71,6 +71,7 @@ async function run() {
     hook("claude", scope + "/escape", "rejected");
     hook("codex", outside, "rejected");
     await page.locator('[data-id="all"]').click();
+    await page.locator("#showPendingCodex").check();
     await page
       .locator(".session b")
       .filter({ hasText: /^src · / })

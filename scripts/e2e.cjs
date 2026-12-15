@@ -83,6 +83,7 @@ async function run() {
   await start();
   await seen("要確認はありません");
   hook("a4d9c2ab");
+  inv([{ id: "a4d9c2ab", archived: false }]);
   await expectUnnamed("a4d9c2ab");
   hook("a4d9c2ab");
   await p.fill("#free", "一覧で必要な情報を先に読めるようにする。");
@@ -128,6 +129,7 @@ async function run() {
   await app.close();
   app = null;
   hook("offline1");
+  inv([{ id: "offline1", archived: false }]);
   await start();
   await expectUnnamed("offline1");
   await p.getByText("商品一覧の表示改善", { exact: true }).first().click();

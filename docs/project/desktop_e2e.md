@@ -11,6 +11,7 @@ Electron の UI、保存結果、収集結果の表示を変更するタスク�
 
 | 対象 | コマンド | 主な確認 |
 | --- | --- | --- |
+| Codex の履歴確認 | `node scripts/pending-e2e.cjs` | 既存・新規の保留、件数、任意表示、履歴取得後の復帰 |
 | 基本操作、Hook、オフライン | `node scripts/offline.cjs` | 合成 Hook の保存と表示、ネットワークを遮断した画面操作 |
 | セッション一覧 | `node scripts/grouping-e2e.cjs` | 親子の展開、無題の表示、コマンド実行の表示切替 |
 | プロジェクト色 | `node scripts/project-colors-e2e.cjs` | 自動配色、カラーピッカー・RGB・HEX の連動、入力エラー、取消、フォーカス、一覧との一致、再起動後の保持、通常幅と最小幅の画像 |

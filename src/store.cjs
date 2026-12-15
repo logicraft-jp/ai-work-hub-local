@@ -994,6 +994,22 @@ function openStore(directory) {
               row.updatedAt,
               s.id,
             );
+          // A saved Codex thread can still be unnamed. Keep evidence of
+          // the history match even when a hook created the row first.
+          if (
+            row.provider === "codex" &&
+            s.last_observed_at &&
+            !s.title &&
+            !row.title &&
+            !s.source_updated_at &&
+            s.archived === null
+          )
+            run(
+              "UPDATE sessions SET archived=?,source_updated_at=? WHERE id=?",
+              row.archived,
+              row.updatedAt,
+              s.id,
+            );
           if (!s.title && row.title)
             run(
               "UPDATE sessions SET title=?,folder=? WHERE id=?",

@@ -33,6 +33,32 @@ const label = (s) => {
 };
 const expandedChildren = new Set();
 let showExec = false;
+let showPendingCodex = false;
+// Keep the full snapshot in the collector so later history can confirm hooks.
+function visibleSessions(data) {
+  if (showPendingCodex) return data.sessions;
+  const linked = new Set([
+    ...data.tasks.map((t) => t.sessionId),
+    ...data.completedNext.map((n) => n.sessionId),
+    ...data.sessions.map((s) => s.parentSessionId),
+  ]);
+  return data.sessions.filter(
+    (s) =>
+      s.provider !== "codex" ||
+      s.kind !== "normal" ||
+      !s.lastObservedAt ||
+      s.title ||
+      s.sourceUpdatedAt ||
+      s.archived !== null ||
+      s.displayName ||
+      s.assignmentMode === "manual" ||
+      s.notes.free ||
+      s.notes.next ||
+      s.nextItems.length ||
+      linked.has(s.id) ||
+      drafts.has(s.id),
+  );
+}
 try {
   showExec = localStorage.getItem("awh-show-exec") === "true";
 } catch {}
@@ -239,7 +265,7 @@ async function refresh() {
     view = "settings";
     step = data.projects.length ? 2 : 1;
   }
-  state = data;
+  state = { ...data, sessions: visibleSessions(data) };
   assignProjectColors(data.projects);
   render();
 }
@@ -608,7 +634,7 @@ function list(items) {
         `<option value="${k}" ${k === filter ? "selected" : ""}>${l}</option>`,
     )
     .join("")}</select></div>
- ${ordinaryList() ? `<label class="execVisibility"><input id="showExec" type="checkbox" ${showExec ? "checked" : ""}>コマンド実行も表示${query || filter ? "（検索・絞り込み中はすべて表示）" : ""}</label>` : ""}
+ ${ordinaryList() ? `<div class="line wrap"><label class="execVisibility"><input id="showExec" type="checkbox" ${showExec ? "checked" : ""}>コマンド実行も表示${query || filter ? "（検索・絞り込み中は表示）" : ""}</label><label class="execVisibility"><input id="showPendingCodex" type="checkbox" ${showPendingCodex ? "checked" : ""}>履歴未確認のCodexも表示</label></div>` : ""}
  ${marks.size ? `<div class="line batch">${marks.size}件<select id="batch" aria-label="一括変更先">${options()}</select>${btn("batch", "移動")}${btn("clear", "解除")}</div>` : ""}</div>
  <div class="scroll">${items.map(view === "next" ? nextRow : sessionRow).join("") || `<div class="empty">${icon("circle-check")}${filter.startsWith("running-") && !query ? ai(filter.slice(8)) + " で処理中のセッションはありません" : view === "next" && !query && !filter ? "未完了の次回メモはありません" : view === "review" && !query && !filter ? "要確認はありません" : view === "unread" && !query && !filter ? "未読はありません" : "該当するセッションはありません"}${btn("all", "すべてを見る")}</div>`}</div><div class="keys">↑ ↓ 選択　 Enter 詳細　 Esc 一覧</div></section>`;
 }
@@ -1294,6 +1320,11 @@ document.addEventListener(
       }
       saveColor(id, el.value);
       return render();
+    }
+    if (el.id === "showPendingCodex") {
+      showPendingCodex = el.checked;
+      marks.clear();
+      return refresh();
     }
     if (el.id === "showExec") {
       showExec = el.checked;
