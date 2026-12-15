@@ -305,6 +305,48 @@ function openStore(directory) {
       schemaVersion: VERSION,
     };
   }
+  // A Codex shutdown may skip Stop. Close the run without inventing a
+  // response, review item or unread revision. Reuse the same rules on restore.
+  function endCodexRun(s, end) {
+    if (
+      s.namespace !== "codex" ||
+      s.kind === "subagent" ||
+      s.status !== "running" ||
+      (end.run_id && end.run_id !== s.current_run) ||
+      (end.source_at &&
+        s.current_source_at &&
+        end.source_at < s.current_source_at)
+    )
+      return;
+    const submit = get(
+      `SELECT received_at FROM observations WHERE session_id=? AND
+       event='UserPromptSubmit' AND run_id IS ? ORDER BY rowid DESC LIMIT 1`,
+      s.id,
+      s.current_run,
+    );
+    if (!submit || end.received_at < submit.received_at) return;
+    run("UPDATE sessions SET status='unknown' WHERE id=?", s.id);
+    run(
+      "UPDATE runs SET status='observed' WHERE session_id=? AND native_id=?",
+      s.id,
+      s.current_run,
+    );
+  }
+  function repairCodexEnds() {
+    const candidates = all(
+      `SELECT s.id,s.namespace,s.kind,s.status,s.current_run,s.current_source_at,
+              o.run_id,o.source_at,o.received_at
+       FROM sessions s JOIN observations o ON o.rowid=(
+         SELECT rowid FROM observations WHERE session_id=s.id
+         AND event IN ('UserPromptSubmit','SessionEnd','SessionStart','Stop')
+         ORDER BY rowid DESC LIMIT 1)
+       WHERE s.namespace='codex' AND s.status='running' AND o.event='SessionEnd'`,
+    );
+    if (candidates.length)
+      tx(() => {
+        for (const row of candidates) endCodexRun(row, row);
+      });
+  }
   function ingest(provider, raw) {
     if (
       !["codex", "claude"].includes(provider) ||
@@ -386,6 +428,24 @@ function openStore(directory) {
       oid =
         prior?.event === event ? prior.id : hash({ ...safe, after: prior?.id });
     }
+    // Untimed SessionEnd hooks otherwise hash identically across turns.
+    if (
+      !oid &&
+      namespace === "codex" &&
+      id &&
+      event === "SessionEnd" &&
+      !runId &&
+      !sourceAt
+    ) {
+      const current = get(
+        "SELECT current_run FROM sessions WHERE namespace=? AND source_project_id=? AND native_id=?",
+        namespace,
+        project.id,
+        id,
+      );
+      if (current?.current_run)
+        oid = hash({ ...safe, after: current.current_run });
+    }
     oid ||= hash(safe);
     return tx(() => {
       if (get("SELECT id FROM observations WHERE id=?", oid))
@@ -425,6 +485,14 @@ function openStore(directory) {
         receivedAt,
         s.id,
       );
+      if (namespace === "codex" && event === "SessionEnd") {
+        endCodexRun(s, {
+          run_id: runId,
+          source_at: sourceAt,
+          received_at: receivedAt,
+        });
+        return { status: "accepted", observationId: oid, sessionId: s.id };
+      }
       const submitted = event === "UserPromptSubmit";
       const stopped = event === "Stop" || event === "SubagentStop";
       const previousRun =
@@ -588,6 +656,7 @@ function openStore(directory) {
       fs.renameSync(staged, filename);
       try {
         connect();
+        repairCodexEnds();
       } catch (error) {
         fs.copyFileSync(previous.path, filename);
         connect();
@@ -1239,7 +1308,7 @@ function openStore(directory) {
       }
     }
   }
-  locked(() => {});
+  locked(repairCodexEnds);
   return {
     snapshot: () => locked(snapshot),
     action: (op, args) => locked(() => action(op, args)),

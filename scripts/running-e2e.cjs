@@ -177,7 +177,10 @@ async function run() {
     await expect(p.locator(".session")).toHaveCount(0);
     event("codex", "codex-one", "Stop");
     await expect(active("codex")).toContainText("1");
-    event("codex", "codex-two", "Stop");
+    event("codex", "codex-two", "SessionEnd", {
+      turn_id: null,
+      timestamp: null,
+    });
     await expect(p.locator("header [data-action=runningAI]")).toHaveCount(0);
     await p.locator("#menu").click();
     await reviewTab.click();

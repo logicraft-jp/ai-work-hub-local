@@ -14,3 +14,4 @@
 | UI-003 | Done | P1 | UI | sessions | ステータス変更後の未読通知 | None | [個票](tasks/UI-003_unread.md) |
 | UI-004 | Done | P1 | UI | renderer | 各セッション行の未読表示を強調する | UI-003 | [個票](tasks/UI-004_row_unread.md) |
 | UI-005 | Done | P1 | UI | sessions | 右クリックで未読に戻す | UI-004 | [個票](tasks/UI-005_mark_unread.md) |
+| FIX-003 | Done | P1 | DATA | store | Codex の SessionEnd で処理中を解除する | FIX-002 | [個票](tasks/FIX-003_session_end.md) |
