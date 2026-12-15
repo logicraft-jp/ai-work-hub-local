@@ -62,7 +62,7 @@ async function run() {
           .all("codex", threadId);
         const sessions = db
           .prepare(
-            "SELECT id,result_revision,reviewed_revision,status FROM sessions WHERE provider=? AND native_id=?",
+            "SELECT id,folder,result_revision,reviewed_revision,status FROM sessions WHERE provider=? AND native_id=?",
           )
           .all("codex", threadId);
         return { rows, sessions };
@@ -81,7 +81,11 @@ async function run() {
     assert.equal(sessions.length, 1);
     const row = page.locator('.session[data-id="' + sessions[0].id + '"]');
     await row.waitFor({ timeout: 8000 });
-    assert((await row.innerText()).includes(threadId.slice(0, 8)));
+    assert(
+      (await row.locator("b").innerText()).includes(
+        path.basename(sessions[0].folder),
+      ),
+    );
     await row.getByText("確認待ち", { exact: true }).waitFor({ timeout: 5000 });
     assert.equal(navigations, 0);
     assert.equal(sessions[0].result_revision, 1);

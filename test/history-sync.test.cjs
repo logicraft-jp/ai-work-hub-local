@@ -211,3 +211,65 @@ test("SQLite integration imports once and preserves edited existing sessions", a
   assert(before.sessions.every((s) => !s.attention && !s.lastObservedAt));
   assert(!JSON.stringify(before).includes("PRIVATE"));
 });
+
+test("metadata refresh forwards only allowed fields in selected active projects and reports provider failure", async (t) => {
+  const f = fixture(t),
+    calls = [];
+  f.db.action = (op, payload) => {
+    calls.push({ op, payload });
+    return { imported: 0, codex: 0, claude: 0 };
+  };
+  discovery.save(f.dir, { mode: "registered", paused: ["child"] });
+  const result = await syncHistory(f.dir, f.db, {
+    metadataOnly: true,
+    read: async (provider) => {
+      if (provider === "claude") throw Error("PRIVATE");
+      return [
+        {
+          id: "child-thread",
+          path: f.work,
+          kind: "subagent",
+          parentId: "parent-thread",
+          preview: "PRIVATE",
+        },
+        { id: "command", path: f.work, kind: "exec" },
+        {
+          id: "unsafe",
+          path: f.work,
+          kind: "PRIVATE",
+          parentId: "PRIVATE BODY",
+        },
+        { id: "paused", path: f.child, kind: "exec" },
+        { id: "outside", path: f.other, kind: "exec" },
+      ];
+    },
+  });
+  assert.deepEqual(result, {
+    imported: 0,
+    codex: 0,
+    claude: 0,
+    failed: ["claude"],
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].op, "refreshMetadata");
+  const items = calls[0].payload.groups.flatMap((g) => g.items);
+  assert.equal(items.length, 3);
+  assert.equal(items[0].kind, "subagent");
+  assert.equal(items[0].parentId, "parent-thread");
+  assert.equal(items[1].kind, "exec");
+  assert(!Object.hasOwn(items[2], "kind"));
+  assert(!Object.hasOwn(items[2], "parentId"));
+  assert(!JSON.stringify(calls).includes("PRIVATE"));
+  calls.length = 0;
+  await syncHistory(f.dir, f.db, {
+    metadataOnly: true,
+    read: () => {
+      discovery.save(f.dir, {
+        mode: "registered",
+        paused: ["parent", "child"],
+      });
+      return [{ id: "late", path: f.work, kind: "exec" }];
+    },
+  });
+  assert.equal(calls.length, 0);
+});

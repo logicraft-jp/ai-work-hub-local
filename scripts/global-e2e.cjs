@@ -71,7 +71,11 @@ async function run() {
     hook("claude", scope + "/escape", "rejected");
     hook("codex", outside, "rejected");
     await page.locator('[data-id="all"]').click();
-    await page.getByText("Codex · abcdefgh").first().waitFor();
+    await page
+      .locator(".session b")
+      .filter({ hasText: /^src · / })
+      .first()
+      .waitFor();
     hook("claude", second, "ijklmnop");
     await page.locator(".session").nth(1).waitFor();
     const s = db.snapshot();

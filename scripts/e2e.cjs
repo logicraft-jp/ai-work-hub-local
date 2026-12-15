@@ -69,12 +69,21 @@ const seen = (text) =>
     .getByText(text, { exact: text !== "要確認はありません" })
     .first()
     .waitFor();
+async function expectUnnamed(nativeId) {
+  const session = db.snapshot().sessions.find((s) => s.nativeId === nativeId);
+  assert(session);
+  const label = await p
+    .locator('.session[data-id="' + session.id + '"] b')
+    .innerText();
+  assert(label.startsWith(path.basename(session.folder) + " · "));
+  assert(!label.includes(nativeId));
+}
 async function run() {
   console.log(root);
   await start();
   await seen("要確認はありません");
   hook("a4d9c2ab");
-  await seen("Codex · a4d9c2ab");
+  await expectUnnamed("a4d9c2ab");
   hook("a4d9c2ab");
   await p.fill("#free", "一覧で必要な情報を先に読めるようにする。");
   inv([{ id: "a4d9c2ab", title: "商品一覧の表示改善" }]);
@@ -120,7 +129,7 @@ async function run() {
   app = null;
   hook("offline1");
   await start();
-  await seen("Codex · offline1");
+  await expectUnnamed("offline1");
   await p.getByText("商品一覧の表示改善", { exact: true }).first().click();
   assert.equal(
     await p.locator("article .memoItem span").textContent(),
@@ -141,7 +150,7 @@ async function run() {
     const result = JSON.parse(probe.stdout);
     assert.equal(result.exitCode, 0);
     const native = result.inventory[0].id;
-    await seen("Claude Code · " + native.slice(0, 8));
+    await expectUnnamed(native);
     assert.equal(db.snapshot().sessions.length, before + 1);
     await p.screenshot({ path: root + "/native.png" });
     console.log("PASS: live Claude CLI → Hook → window", native.slice(0, 8));

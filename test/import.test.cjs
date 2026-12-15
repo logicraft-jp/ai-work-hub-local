@@ -186,7 +186,7 @@ test("rejects missing, aliases, swapped symlinks, outside rows and malformed met
   );
   assert.deepEqual(f.store.snapshot(), before);
 });
-test("provider and cwd form individual identities and restart preserves imported history", (t) => {
+test("one identity per provider across project subfolders survives restart", (t) => {
   const f = fixture(t),
     p = f.dir("project"),
     sub = f.dir("project/sub");
@@ -199,7 +199,11 @@ test("provider and cwd form individual identities and restart preserves imported
   const reopened = openStore(f.root + "/data");
   try {
     assert.deepEqual(reopened.snapshot(), before);
-    assert.equal(before.sessions.length, 3);
+    assert.equal(before.sessions.length, 2);
+    assert.deepEqual(
+      new Set(before.sessions.map((s) => s.provider)),
+      new Set(["codex", "claude"]),
+    );
   } finally {
     reopened.close();
   }

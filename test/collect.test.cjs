@@ -65,3 +65,57 @@ test("invalid provider and relative scope rejected", async () => {
   await assert.rejects(list("codex", "relative"), /SCOPE_INVALID/);
   await assert.rejects(list("other", "/private/tmp"), /PROVIDER_INVALID/);
 });
+
+test("Codex inventory retains explicit kind and immediate subagent parent only", async () => {
+  const { dir, cwd } = fixture(),
+    executable = path.join(dir, "codex");
+  const rows = [
+    {
+      id: "child",
+      source: {
+        subAgent: { thread_spawn: { parent_thread_id: "parent", depth: 2 } },
+      },
+    },
+    {
+      id: "child-new",
+      source: { subagent: "review" },
+      parentThreadId: "immediate-parent",
+    },
+    { id: "command", source: "exec" },
+    {
+      id: "conversation",
+      source: "vscode",
+      parentThreadId: "untrusted-parent",
+    },
+    { id: "unknown", source: "unknown", parentThreadId: "untrusted-parent" },
+    {
+      id: "bad-parent",
+      source: { subagent: "review" },
+      parentThreadId: "SECRET BODY",
+    },
+    { id: "other", source: { subAgent: { other: "unlinked" } } },
+  ].map((row) => ({ ...row, cwd, preview: "SECRET BODY", updatedAt: 1 }));
+  fs.writeFileSync(
+    executable,
+    `#!${process.execPath}\nrequire('node:readline').createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);if(m.id)console.log(JSON.stringify({id:m.id,result:m.method==='initialize'?{}:{data:m.params.archived?[]:${JSON.stringify(rows)},nextCursor:null}}));});`,
+    { mode: 0o700 },
+  );
+  try {
+    const actual = await list("codex", cwd, { executable, config: dir });
+    assert.equal(actual[0].kind, "subagent");
+    assert.equal(actual[0].parentId, "parent");
+    assert.equal(actual[1].parentId, "immediate-parent");
+    assert.equal(actual[2].kind, "exec");
+    assert.equal(actual[3].kind, "normal");
+    assert(!Object.hasOwn(actual[3], "parentId"));
+    assert(!Object.hasOwn(actual[4], "kind"));
+    assert(!Object.hasOwn(actual[4], "parentId"));
+    assert.equal(actual[5].kind, "subagent");
+    assert.equal(actual[6].kind, "subagent");
+    assert(!Object.hasOwn(actual[6], "parentId"));
+    assert(!Object.hasOwn(actual[5], "parentId"));
+    assert(!JSON.stringify(actual).includes("SECRET BODY"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

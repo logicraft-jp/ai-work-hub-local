@@ -22,6 +22,7 @@
 | 単体テスト | `npm test` | available | `node --test test/*.test.cjs`。下記の匿名環境で実行する |
 | ビルド | `npm run build` | available | macOS、Xcode Command Line Tools、Swift、iconutil、codesign が必要。`dist/` に簡易署名したアプリを出力する |
 | desktop smoke | `node scripts/offline.cjs` | available | ビルド済みアプリが必要。詳細は `desktop_e2e.md` |
+| セッション一覧 E2E | `node scripts/grouping-e2e.cjs` | available | 匿名の一時 DB で確認 |
 | 処理中表示 E2E | `node scripts/running-e2e.cjs` | available | 同上 |
 | 次回メモ E2E | `node scripts/checklist-e2e.cjs` | available | 同上 |
 | 静的解析 | 未設定 | not configured | package scripts に lint コマンドなし |
@@ -29,7 +30,7 @@
 | Web smoke | 対象外 | not applicable | Electron の画面試験で確認する |
 | mobile E2E | 対象外 | not applicable | mobile アプリなし |
 
-根拠は `package.json:7`、`scripts/build.sh:6`、`README.md:20`、`README.md:42`。未設定のツールは機能タスクで自動導入せず、必要になったときに設定タスクとして扱う。
+根拠は `package.json:7`、`scripts/build.sh:6`、`README.md:20`、`README.md:56`。未設定のツールは機能タスクで自動導入せず、必要になったときに設定タスクとして扱う。
 
 ## 匿名テスト環境
 

@@ -95,6 +95,22 @@ if (!app.requestSingleInstanceLock()) {
       const snapshot = db.snapshot(),
         root = discovery.rootFor(dir);
       if (root) {
+        // Refresh existing records only on startup, wake and explicit rescan.
+        // Hook notifications keep using the lightweight per-folder lookup.
+        if (!dirty && root.mode === "registered" && snapshot.sessions.length) {
+          const { signal } = historyController;
+          try {
+            await require("./history-sync.cjs").syncHistory(dir, db, {
+              metadataOnly: true,
+              signal,
+            });
+          } catch (error) {
+            if (signal.aborted) return;
+            console.warn("セッションの種別とタイトルを再取得できませんでした");
+          }
+          if (epoch !== generation) return;
+          changed();
+        }
         const { plan, matched } = require("./observed.cjs");
         for (const t of plan(snapshot, dirty, manual)) {
           if (epoch !== generation) return;

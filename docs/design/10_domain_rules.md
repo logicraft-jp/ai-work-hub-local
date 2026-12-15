@@ -4,8 +4,8 @@
 | --- | --- |
 | 会話本文を収集せず、明示メタデータを保存 | `README.md:40`、`test/store.test.cjs:56`、`test/collect.test.cjs:12` |
 | 登録範囲外と停止中は対象外 | `src/discovery.cjs:24` |
-| AI、namespace、フォルダ、native ID で識別 | `src/store.cjs:30` |
-| 再送・遅延イベントで新しい実行・確認状態を壊さない | `src/store.cjs:235`、`test/store.test.cjs:75` |
+| 収集元プロジェクト、AI、完全な native ID で識別。手動の所属変更と収集元は独立 | `src/store.cjs:188` |
+| 再送・遅延イベントで新しい実行・確認状態を壊さない | `src/store.cjs:300`、`test/store.test.cjs:75` |
 | 親セッションと子セッションを混同しない | `test/store.test.cjs:139` |
 | メモと所属変更の revision・冪等性を保護 | `test/store.test.cjs:166`、`test/store.test.cjs:208` |
 | 部分的な収集失敗で既存データを消さない | `test/store.test.cjs:242` |

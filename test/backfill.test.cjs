@@ -75,7 +75,7 @@ test("backfill imports metadata once without observations, attention, connection
     assert.equal(raw.prepare("SELECT count(*) AS n FROM " + table).get().n, 0);
   raw.close();
 });
-test("existing notes, task, title, manual assignment and attention survive backfill exactly", (t) => {
+test("backfill fills a missing title while preserving display name, notes, task, assignment and attention", (t) => {
   const f = fixture(t);
   f.db.ingest("codex", {
     hook_event_name: "Stop",
@@ -110,6 +110,7 @@ test("existing notes, task, title, manual assignment and attention survive backf
     }),
     { imported: 0, codex: 0, claude: 0 },
   );
+  before.sessions[0].title = "後着した名前";
   assert.deepEqual(f.db.snapshot(), before);
 });
 test("backfill respects longest registered owner and rejects stale project IDs and path escapes atomically", (t) => {

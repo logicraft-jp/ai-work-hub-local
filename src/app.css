@@ -1108,3 +1108,39 @@ em.running,
     gap: 4px;
   }
 }
+.row .session {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.execVisibility {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 9px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.childToggle {
+  display: block;
+  width: 100%;
+  padding: 5px 14px;
+  border: 0;
+  border-radius: 0;
+  background: #f3f5fb;
+  color: var(--accent);
+  text-align: left;
+  font-size: 12px;
+}
+.sessionTree.depth-1 {
+  margin-left: 14px;
+}
+.sessionTree.depth-2 {
+  margin-left: 28px;
+}
+.sessionTree.depth-3 {
+  margin-left: 42px;
+}
+.sessionTree.depth-4 {
+  margin-left: 56px;
+}

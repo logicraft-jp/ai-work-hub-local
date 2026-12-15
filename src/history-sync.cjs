@@ -1,6 +1,7 @@
 "use strict";
 const fs = require("node:fs"),
   path = require("node:path"),
+  { metadata } = require("./session-metadata.cjs"),
   discovery = require("./discovery.cjs"),
   { history } = require("./collect.cjs");
 
@@ -18,8 +19,15 @@ function selectedProjects(dir, db, ids) {
   };
 }
 async function syncHistory(dir, db, options = {}) {
-  const { ids = null, days = 0, signal, read = history } = options;
+  const {
+    ids = null,
+    days = 0,
+    signal,
+    read = history,
+    metadataOnly = false,
+  } = options;
   if (
+    typeof metadataOnly !== "boolean" ||
     ![0, 7, 30, 90].includes(days) ||
     (ids !== null &&
       (!Array.isArray(ids) ||
@@ -104,6 +112,7 @@ async function syncHistory(dir, db, options = {}) {
       const item = {
         provider,
         id: row.id,
+        ...metadata(row),
         path: real,
         updatedAt,
         archived: typeof row.archived === "boolean" ? row.archived : null,
@@ -119,7 +128,9 @@ async function syncHistory(dir, db, options = {}) {
   }
   checkCancelled(signal);
   const summary = groups.size
-    ? db.action("backfill", { groups: [...groups.values()] })
+    ? db.action(metadataOnly ? "refreshMetadata" : "backfill", {
+        groups: [...groups.values()],
+      })
     : empty;
   return {
     imported: summary.imported,

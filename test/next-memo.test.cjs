@@ -171,7 +171,9 @@ test("v2 and v3 migration splits only legacy lines once, preserves completed, ba
       "update sessions set next_note=?,free_note=?,note_revision=1 where id=?",
     )
     .run(legacy, "旧自由メモ", id);
-  raw.exec("DROP TABLE pending_next; PRAGMA user_version=3;");
+  raw.exec(
+    "ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity; ALTER TABLE sessions DROP COLUMN source_project_id; DROP TABLE pending_next; PRAGMA user_version=3;",
+  );
   raw
     .prepare("insert into completed_next values(?,?,?,?)")
     .run("legacy-done", id, "完了した\n複数行", "2026-12-14T00:00:00Z");
@@ -218,11 +220,11 @@ test("v2 and v3 migration splits only legacy lines once, preserves completed, ba
   assert.equal(f.store.snapshot().completedNext[0].text, "完了した\n複数行");
   raw = new DatabaseSync(f.store.filename);
   raw.exec(
-    "DROP TABLE pending_next; DROP TABLE completed_next; PRAGMA user_version=2;",
+    "ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity; ALTER TABLE sessions DROP COLUMN source_project_id; DROP TABLE pending_next; DROP TABLE completed_next; PRAGMA user_version=2;",
   );
   raw.close();
   f.restart();
-  assert.equal(f.store.snapshot().schemaVersion, 4);
+  assert.equal(f.store.snapshot().schemaVersion, 6);
   assert.deepEqual(
     current(f, id).nextItems.map((x) => x.text),
     ["重複", "重複", "余白  "],

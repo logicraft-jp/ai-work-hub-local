@@ -131,3 +131,43 @@ test("partial failure is explicit, registered child excluded, cancellation and s
   await assert.rejects(pending);
   assert.equal(f.db.snapshot().projects.length, 1);
 });
+
+test("project discovery forwards safe relationship metadata when registering history", async (t) => {
+  const f = fixture(t),
+    calls = [];
+  f.source.codex[0].kind = "subagent";
+  f.source.codex[0].parentId = "parent-thread";
+  f.source.codex[1].kind = "exec";
+  f.source.codex[2].kind = "PRIVATE";
+  f.source.codex[2].parentId = "PRIVATE BODY";
+  const db = {
+    snapshot: () => ({ projects: [] }),
+    action: (op, payload) => {
+      calls.push({ op, payload });
+      return { registered: payload.groups.length, imported: 0 };
+    },
+  };
+  const service = projectSearch(f.dir, db, f.read),
+    result = await service.search({ ...all, provider: "codex" });
+  service.register({ ids: result.rows.map((r) => r.id), includeHistory: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].op, "importProjects");
+  const items = calls[0].payload.groups.flatMap((g) => g.items);
+  assert.equal(items.find((i) => i.id === "a").kind, "subagent");
+  assert.equal(items.find((i) => i.id === "a").parentId, "parent-thread");
+  assert.equal(items.find((i) => i.id === "b").kind, "exec");
+  assert(
+    !Object.hasOwn(
+      items.find((i) => i.id === "c"),
+      "kind",
+    ),
+  );
+  assert(
+    !Object.hasOwn(
+      items.find((i) => i.id === "c"),
+      "parentId",
+    ),
+  );
+  assert(!JSON.stringify(calls).includes("PRIVATE BODY"));
+  assert(!JSON.stringify(calls).includes("NEVER"));
+});

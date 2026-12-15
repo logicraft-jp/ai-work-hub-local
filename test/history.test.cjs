@@ -156,3 +156,16 @@ test("isolated history defaults cannot read the normal user configuration", asyn
 test("history rejects unsupported provider", async () => {
   await assert.rejects(history("other"), /PROVIDER_INVALID/);
 });
+
+test("Codex history forwards safe kind and parent metadata for later import", async (t) => {
+  const dir = fixture(t),
+    executable = codex(
+      dir,
+      `console.log(JSON.stringify({id:m.id,result:{data:m.params.archived?[]:[{id:'sub',cwd:'/work/project',updatedAt:1,source:{subagent:{thread_spawn:{parent_thread_id:'parent'}}},parentThreadId:'direct-parent'},{id:'exec',cwd:'/work/project',source:'exec'},{id:'normal',cwd:'/work/project',source:'cli'}],nextCursor:null}}));`,
+    );
+  const rows = await history("codex", { executable, config: dir });
+  assert.equal(rows[0].kind, "subagent");
+  assert.equal(rows[0].parentId, "direct-parent");
+  assert.equal(rows[1].kind, "exec");
+  assert.equal(rows[2].kind, "normal");
+});

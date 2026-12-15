@@ -7,6 +7,7 @@ const { join, isAbsolute } = require("node:path");
 const { pathToFileURL } = require("node:url");
 const CODEX =
   "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
+const { codexMetadata } = require("./session-metadata.cjs");
 const MAX = 8 * 1024 * 1024;
 function scope(path) {
   if (typeof path !== "string" || !isAbsolute(path))
@@ -188,6 +189,7 @@ async function codexList(cwd, options) {
             throw Error("CODEX_SCOPE_MISMATCH");
           const item = {
             id: row.id,
+            ...codexMetadata(row),
             title: title(row.name),
             updatedAt: Number.isFinite(row.updatedAt)
               ? row.updatedAt * 1000
@@ -224,7 +226,7 @@ try {
   items.push({id:r.sessionId,title:typeof r.customTitle==='string'&&r.customTitle.trim()&&r.customTitle.length<=500?r.customTitle:undefined,updatedAt:Number.isFinite(r.lastModified)?r.lastModified:null,archived:r.archived??null});
   for(const a of await sdk.listSubagents(r.sessionId,{dir:o.cwd})){
    if(typeof a!=='string'||!/^[a-zA-Z0-9_-]{1,200}$/.test(a))throw Error();
-   items.push({id:JSON.stringify([r.sessionId,a]),parentId:r.sessionId,updatedAt:null,archived:null});
+   items.push({id:JSON.stringify([r.sessionId,a]),parentId:r.sessionId,kind:'subagent',updatedAt:null,archived:null});
   }
  }
  process.stdout.write(JSON.stringify({count:rows.length,items}));
@@ -331,6 +333,7 @@ function historyItem(row, provider, archived) {
       : null;
   return {
     id,
+    ...(provider === "codex" ? codexMetadata(row) : {}),
     path: cwd,
     updatedAt: date,
     archived: typeof archived === "boolean" ? archived : null,

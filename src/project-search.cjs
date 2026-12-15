@@ -3,6 +3,7 @@ const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path"),
   { randomUUID, createHash } = require("node:crypto");
+const { metadata } = require("./session-metadata.cjs");
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 const within = (p, r) => p === r || p.startsWith(r + path.sep);
 const temporary = [
@@ -150,6 +151,7 @@ function projectSearch(
         group.items.set(key, {
           provider: ai,
           id: row.id,
+          ...metadata(row),
           path: real,
           title: row.title,
           updatedAt: row.updatedAt,

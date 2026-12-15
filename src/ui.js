@@ -12,13 +12,33 @@ const icon = (name) =>
 const btn = (action, label, i = "", cls = "", id = "") =>
   `<button data-action="${action}" data-id="${esc(id)}" class="${cls}">${i ? icon(i) : ""}${label}</button>`;
 const ai = (p) => (p === "codex" ? "Codex" : "Claude Code");
-const label = (s) =>
-  s.displayName ||
-  s.title ||
-  ai(s.provider) +
+const label = (s) => {
+  if (s.displayName || s.title) return s.displayName || s.title;
+  const folder =
+    s.folder.split(/[\\/]/).filter(Boolean).at(-1) || "作業フォルダ";
+  const time = s.sourceUpdatedAt || s.lastObservedAt;
+  return (
+    folder +
     " · " +
-    s.nativeId.slice(0, 8) +
-    (s.namespace.endsWith("subagent") ? " / " + s.nativeId.slice(-8) : "");
+    (time
+      ? new Date(time).toLocaleString("ja-JP", {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : "日時不明")
+  );
+};
+const expandedChildren = new Set();
+let showExec = false;
+try {
+  showExec = localStorage.getItem("awh-show-exec") === "true";
+} catch {}
+const ordinaryList = () =>
+  !["review", "next", "tasks", "settings"].includes(view);
+const treeList = () => ordinaryList() && !query && !filter;
 const when = (t) =>
   t
     ? new Date(t).toLocaleString("ja-JP", {
@@ -112,7 +132,7 @@ function sidebar() {
   return `<aside><div class="brand">AI Work Hub<small>この Mac の作業一覧</small></div><nav>${nav.map((n) => link(n, n[0] === "review" ? state.sessions.filter(needs).length : n[0] === "next" ? state.sessions.reduce((n, s) => n + pending(s).length, 0) : "")).join("")}</nav><h4>プロジェクト</h4><nav>${state.projects.map((p) => link([p.id, p.name, "folder"])).join("")}${btn("folder", "フォルダを追加", "plus", "subtle")}</nav><footer>${link(["settings", "連携状況", "settings-2"], providers.some((p) => health(p).alert) ? "!" : "")}</footer></aside>`;
 }
 function rows() {
-  return state.sessions.filter(
+  const matches = state.sessions.filter(
     (s) =>
       (view === "review"
         ? needs(s)
@@ -123,6 +143,7 @@ function rows() {
             : view === "none"
               ? !s.projectId
               : s.projectId === view) &&
+      (!treeList() || showExec || s.kind !== "exec") &&
       (!filter ||
         s.provider === filter ||
         s.status === filter ||
@@ -142,6 +163,61 @@ function rows() {
         .toLowerCase()
         .includes(query.toLowerCase()),
   );
+  if (!treeList()) return matches;
+  const byId = new Map(matches.map((s) => [s.id, s]));
+  const parentOf = new Map();
+  for (const s of matches) {
+    if (s.kind !== "subagent" || !s.parentSessionId) continue;
+    const seen = new Set([s.id]);
+    let cursor = s,
+      valid = true;
+    while (cursor.parentSessionId && byId.has(cursor.parentSessionId)) {
+      if (seen.has(cursor.parentSessionId)) {
+        valid = false;
+        break;
+      }
+      const parent = byId.get(cursor.parentSessionId);
+      if (parent.provider !== s.provider) {
+        valid = false;
+        break;
+      }
+      seen.add(parent.id);
+      cursor = parent;
+    }
+    if (valid && byId.has(s.parentSessionId))
+      parentOf.set(s.id, s.parentSessionId);
+  }
+  const children = new Map();
+  for (const s of matches) {
+    const parent = parentOf.get(s.id);
+    if (!parent) continue;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(s);
+  }
+  const descendants = (id) =>
+    (children.get(id) || []).flatMap((child) => [
+      child,
+      ...descendants(child.id),
+    ]);
+  const output = [];
+  function visit(s, depth) {
+    const nested = descendants(s.id);
+    output.push({
+      ...s,
+      treeDepth: depth,
+      parentOutsideList: s.parentSessionId && !byId.has(s.parentSessionId),
+      invalidParent:
+        s.parentSessionId && byId.has(s.parentSessionId) && !parentOf.has(s.id),
+      childrenCount: nested.length,
+      childrenAttention: nested.filter(needs).length,
+      childrenRunning: nested.filter((child) => child.status === "running")
+        .length,
+    });
+    if (expandedChildren.has(s.id))
+      for (const child of children.get(s.id) || []) visit(child, depth + 1);
+  }
+  for (const s of matches) if (!parentOf.has(s.id)) visit(s, 0);
+  return output;
 }
 function runningSummary() {
   const box = $("#runningSummary");
@@ -347,6 +423,25 @@ async function changeNext(s, action, payload) {
   }
 }
 
+function sessionRow(s) {
+  const nested = s.childrenCount
+    ? `<button class="childToggle" data-action="toggleChildren" data-id="${esc(s.id)}" aria-expanded="${expandedChildren.has(s.id)}">${expandedChildren.has(s.id) ? "▾" : "▸"} サブエージェント ${s.childrenCount}件${s.childrenAttention ? " · 要確認 " + s.childrenAttention + "件" : ""}${s.childrenRunning ? " · 処理中 " + s.childrenRunning + "件" : ""}</button>`
+    : "";
+  const type =
+    s.kind === "exec"
+      ? " · コマンド実行"
+      : s.kind === "subagent"
+        ? " · サブエージェント" +
+          (!s.parentSessionId
+            ? "（親の記録なし）"
+            : s.parentOutsideList
+              ? "（親は別の一覧）"
+              : s.invalidParent
+                ? "（親子関係を確認できません）"
+                : "")
+        : "";
+  return `<div class="sessionTree depth-${Math.min(s.treeDepth || 0, 4)}"><div class="row ${s.id === selected ? "current" : ""}"><input aria-label="${esc(label(s))}を選択" type="checkbox" data-mark="${s.id}" ${marks.has(s.id) ? "checked" : ""}>${btn("session", `<b>${esc(label(s))}</b><div>${ai(s.provider)}　·　${esc(project(s.projectId))}${type}</div><div class="line sessionStatus">${badge(s)}<time>${when(s.lastObservedAt || s.sourceUpdatedAt)}</time></div>`, "", "session", s.id)}</div>${nested}</div>`;
+}
 function list(items) {
   const heading = nav.find((n) => n[0] === view)?.[1] || project(view);
   return `<section class="list"><div class="listhead"><div class="line wrap memoListHead"><h1>${esc(heading)} <small>${view === "next" ? items.reduce((n, s) => n + pending(s).length, 0) : items.length}</small></h1>${view === "next" ? historyLink() + (state.sessions.length ? btn("addNext", "追加", "plus", "accent") : "") : ""}</div><div class="line"><input type="search" id="query" placeholder="セッションを検索   ⌘ K" value="${esc(query)}"><select id="filter" aria-label="絞り込み">${[
@@ -362,8 +457,9 @@ function list(items) {
         `<option value="${k}" ${k === filter ? "selected" : ""}>${l}</option>`,
     )
     .join("")}</select></div>
+ ${ordinaryList() ? `<label class="execVisibility"><input id="showExec" type="checkbox" ${showExec ? "checked" : ""}>コマンド実行も表示${query || filter ? "（検索・絞り込み中はすべて表示）" : ""}</label>` : ""}
  ${marks.size ? `<div class="line batch">${marks.size}件<select id="batch" aria-label="一括変更先">${options()}</select>${btn("batch", "移動")}${btn("clear", "解除")}</div>` : ""}</div>
- <div class="scroll">${items.map((s) => (view === "next" ? nextRow(s) : `<div class="row ${s.id === selected ? "current" : ""}"><input aria-label="${esc(label(s))}を選択" type="checkbox" data-mark="${s.id}" ${marks.has(s.id) ? "checked" : ""}>${btn("session", `<b>${esc(label(s))}</b><div>${ai(s.provider)}　·　${esc(project(s.projectId))}</div><div class="line sessionStatus">${badge(s)}<time>${when(s.lastObservedAt || s.sourceUpdatedAt)}</time></div>`, "", "session", s.id)}</div>`)).join("") || `<div class="empty">${icon("circle-check")}${filter.startsWith("running-") && !query ? ai(filter.slice(8)) + " で処理中のセッションはありません" : view === "next" && !query && !filter ? "未完了の次回メモはありません" : view === "review" && !query && !filter ? "要確認はありません" : "該当するセッションはありません"}${btn("all", "すべてを見る")}</div>`}</div><div class="keys">↑ ↓ 選択　 Enter 詳細　 Esc 一覧</div></section>`;
+ <div class="scroll">${items.map(view === "next" ? nextRow : sessionRow).join("") || `<div class="empty">${icon("circle-check")}${filter.startsWith("running-") && !query ? ai(filter.slice(8)) + " で処理中のセッションはありません" : view === "next" && !query && !filter ? "未完了の次回メモはありません" : view === "review" && !query && !filter ? "要確認はありません" : "該当するセッションはありません"}${btn("all", "すべてを見る")}</div>`}</div><div class="keys">↑ ↓ 選択　 Enter 詳細　 Esc 一覧</div></section>`;
 }
 function taskList(s) {
   const tasks = state.tasks.filter((t) => !s || t.sessionId === s.id);
@@ -392,6 +488,7 @@ function panel(s) {
   return `<article class="scroll"><div class="line top wrap">${btn("back", "一覧", "arrow-left", "back")}${badge(s)}<span class="spacer"></span>${s.namespace === s.provider ? btn("open", "元の会話を開く", "external-link") : ""}</div>
  <h1>${esc(label(s))}</h1><p>${ai(s.provider)}　·　${s.lastObservedAt ? "最終観測　" + when(s.lastObservedAt) : "履歴の更新　" + when(s.sourceUpdatedAt)}</p>
  <p>作業フォルダ　${esc(s.folder)}</p>
+ ${s.kind === "subagent" ? `<p>サブエージェント${s.parentSessionId && find(s.parentSessionId) ? " · " + btn("related", "親の会話を開く", "", "link", s.parentSessionId) : " · 親の記録なし"}</p>` : s.kind === "exec" ? "<p>コマンド実行</p>" : ""}
  <details id="rename"><summary>${!s.displayName && !s.title ? "タイトル取得待ち · " : ""}表示名を編集</summary><p>取得名　${esc(s.title || "未命名")}<br>${esc(s.nativeId)}${s.archived ? " · アーカイブ済み" : ""}</p><div class="line"><input id="name" placeholder="空欄で取得名に戻す" value="${esc(s.displayName)}">${btn("rename", "反映")}</div></details>
  <div class="line assignment">所属<select id="project">${options(s.projectId)}</select><small>${s.assignmentMode === "manual" ? "手動" : "自動"}</small><span class="spacer"></span>${s.attention ? btn("review", "確認済みにする", "check", "accent", s.resultRevision) : ""}</div>
  <hr><form><label>自由メモ<textarea id="free" placeholder="気づいたことや判断の理由">\n${esc(d.free)}</textarea></label>
@@ -591,7 +688,7 @@ function folders() {
   const registered = state.discoveryRoot?.mode === "registered";
   return `<section class="card folders"><div class="line wrap"><h3>プロジェクト管理</h3><span class="spacer"></span>${btn("findProjects", "未登録プロジェクトを検索", "search", "accent")}${btn("folder", "フォルダを選択", "folder-plus", "primary")}</div>
  <p>1フォルダが1プロジェクトです。⌘ キーで複数選択できます。配下の作業は最も近い登録先に入ります。新規登録時は過去のセッションも取得します。会話本文は保存しません。</p>
- ${registered && activeProjects().length ? `<div class="line wrap"><label>取得期間 <select id="backfillDays">${[0, 7, 30, 90].map((d) => `<option value="${d}" ${d === historyDays ? "selected" : ""}>${d ? "過去" + d + "日" : "全期間"}</option>`).join("")}</select></label>${historyButton()}</div><small>収集中のプロジェクトに未取得の履歴だけを追加します。既存のメモや所属は変わりません。</small>` : ""}
+ ${registered && activeProjects().length ? `<div class="line wrap"><label>取得期間 <select id="backfillDays">${[0, 7, 30, 90].map((d) => `<option value="${d}" ${d === historyDays ? "selected" : ""}>${d ? "過去" + d + "日" : "全期間"}</option>`).join("")}</select></label>${historyButton()}</div><small>収集中のプロジェクトに未取得の履歴を追加し、未取得のタイトルを補います。既存のメモや所属は変わりません。</small>` : ""}
  <p role="status" id="historyStatus">${historySummary()}</p>
  ${state.projects.map((p) => `<div class="projectrow"><div><b>${esc(p.name)}</b><small>${esc(p.path)}</small></div>${registered && !state.discoveryRoot.paused.includes(p.id) ? historyButton(p.id) : ""}${state.discoveryRoot ? btn("toggleProject", state.discoveryRoot.paused.includes(p.id) ? "収集を再開" : "収集を停止", "", "", p.id) : ""}</div>`).join("")}</section>`;
 }
@@ -679,6 +776,21 @@ function navigate(next, id, selection = "") {
   detail = !!id;
   query = "";
   filter = selection;
+  if (id) {
+    const seen = new Set();
+    let target = find(id);
+    if (target?.kind === "exec") {
+      showExec = true;
+      try {
+        localStorage.setItem("awh-show-exec", "true");
+      } catch {}
+    }
+    while (target?.parentSessionId && !seen.has(target.id)) {
+      seen.add(target.id);
+      expandedChildren.add(target.parentSessionId);
+      target = find(target.parentSessionId);
+    }
+  }
   marks.clear();
   $("main").classList.remove("menu");
   render();
@@ -811,6 +923,22 @@ document.addEventListener(
       case "back":
         detail = false;
         return render();
+      case "toggleChildren":
+        if (expandedChildren.has(id)) expandedChildren.delete(id);
+        else expandedChildren.add(id);
+        if (!expandedChildren.has(id)) {
+          const seen = new Set();
+          let current = find(selected);
+          while (current?.parentSessionId && !seen.has(current.id)) {
+            seen.add(current.id);
+            if (current.parentSessionId === id) {
+              selected = id;
+              break;
+            }
+            current = find(current.parentSessionId);
+          }
+        }
+        return render();
       case "session":
         selected = id;
         detail = true;
@@ -929,6 +1057,13 @@ document.addEventListener(
         itemId: el.dataset.complete,
         expectedRevision: Number(el.dataset.revision),
       });
+    }
+    if (el.id === "showExec") {
+      showExec = el.checked;
+      try {
+        localStorage.setItem("awh-show-exec", String(showExec));
+      } catch {}
+      return render();
     }
     if (el.id === "backfillDays") historyDays = Number(el.value);
     if (mark) {

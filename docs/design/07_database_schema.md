@@ -1,11 +1,11 @@
 # DB スキーマと移行
 
-SQLite の hub.sqlite を使用する。schema version は 4（`src/store.cjs:6`）。列と制約の正本は `src/store.cjs:26`。
+SQLite の hub.sqlite を使用する。schema version は 6（`src/store.cjs:6`）。列と制約の正本は `src/store.cjs:26`。
 
 | テーブル | 責務 |
 | --- | --- |
 | projects | プロジェクトと一意のパス |
-| sessions | AI、namespace、フォルダ、native ID の一意性、所属、状態、revision、メモ |
+| sessions | 収集元プロジェクト、AI、native ID の組み合わせで一意。所属、作業フォルダ、種別、親 ID、状態、revision、メモを保持 |
 | observations / runs | 受信イベントと実行状態 |
 | results / reviews | 結果と確認済み revision |
 | note_versions / pending_next / completed_next | メモ版、次回指示、完了履歴 |
@@ -14,6 +14,8 @@ SQLite の hub.sqlite を使用する。schema version は 4（`src/store.cjs:6`
 
 アプリ内 tasks と開発用 docs/project/tasks/ は用途が異なる。
 
-外部キー、WAL、同期書き込みと transaction を使用する（`src/store.cjs:59`、`src/store.cjs:100`）。未知の新しい schema は拒否する。旧版移行は事前バックアップ後に transaction 内で行う（`src/store.cjs:62`）。復元はバックアップ配下から検査し、復元前の回復用コピーを残す（`src/store.cjs:368`）。
+外部キー、WAL、同期書き込みと transaction を使用する（`src/store.cjs:59`、`src/store.cjs:148`）。未知の新しい schema は拒否する。旧版移行は事前バックアップ後に transaction 内で行う（`src/store.cjs:62`）。復元はバックアップ配下から検査し、復元前の回復用コピーを残す（`src/store.cjs:464`）。
+
+v5 で収集元ごとの重複を統合し、v6 で種別と親 ID を追加する。移行処理は `src/store.cjs:94`、統合処理は `src/merge-sessions.cjs:5`、移行と復元の試験は `test/session-merge.test.cjs` と `test/identity.test.cjs` を参照。
 
 DB 変更時は空 DB、対応する旧版 DB、移行失敗、バックアップ復元を匿名 fixture で検証する。既存の関連テストは `test/store.test.cjs:40`、`test/store.test.cjs:263`、`test/store.test.cjs:280`、`test/store.test.cjs:342`。

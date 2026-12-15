@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID, createHash } = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
-const VERSION = 4;
+const VERSION = 6;
 const fail = (code) => {
   const error = new Error(code);
   error.code = code;
@@ -65,11 +65,12 @@ function openStore(directory) {
       fail("NEWER_SCHEMA");
     }
     if (version < VERSION) {
-      if (fs.statSync(filename).size > 4096) backup("before-migration");
+      if (version > 0 || fs.statSync(filename).size > 4096)
+        backup("before-migration");
       db.exec("BEGIN IMMEDIATE");
       try {
         if (version === 0) db.exec(schema);
-        else {
+        else if (version < 4) {
           if (version === 1)
             db.exec(
               "ALTER TABLE sessions ADD COLUMN source_updated_at TEXT; ALTER TABLE sessions ADD COLUMN archived INTEGER;",
@@ -90,12 +91,59 @@ function openStore(directory) {
           }
           db.exec("PRAGMA user_version=4;");
         }
+        if (version < 5) migrateIdentity();
+        db.exec(`ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'normal'
+            CHECK(kind IN ('normal','subagent','exec'));
+          ALTER TABLE sessions ADD COLUMN parent_native_id TEXT;
+          UPDATE sessions SET kind='subagent' WHERE namespace IN ('codex-subagent','claude-subagent');
+          UPDATE sessions SET parent_native_id=substr(native_id,1,instr(native_id,'/')-1)
+            WHERE namespace='claude-subagent' AND instr(native_id,'/')>1;
+          PRAGMA user_version=6;`);
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");
         throw error;
       }
     }
+  }
+  function migrateIdentity() {
+    db.exec(
+      "ALTER TABLE sessions ADD COLUMN source_project_id TEXT REFERENCES projects(id)",
+    );
+    // Use saved paths, including offline volumes. Display assignments can be manual.
+    const projects = all(
+      "SELECT id,path FROM projects ORDER BY length(path) DESC",
+    );
+    const assign = db.prepare(
+      "UPDATE sessions SET source_project_id=? WHERE id=?",
+    );
+    for (const s of all("SELECT id,folder FROM sessions")) {
+      const owner = projects.find(
+        (p) => s.folder === p.path || s.folder.startsWith(p.path + path.sep),
+      );
+      if (!owner) fail("MISSING_SOURCE_PROJECT");
+      assign.run(owner.id, s.id);
+    }
+    const duplicates =
+      all(`SELECT source_project_id,provider,native_id FROM sessions
+      GROUP BY source_project_id,provider,native_id HAVING count(*)>1`);
+    const merge = require("./merge-sessions.cjs");
+    for (const group of duplicates) {
+      merge(
+        db,
+        all(
+          "SELECT rowid,* FROM sessions WHERE source_project_id=? AND provider=? AND native_id=? ORDER BY rowid",
+          group.source_project_id,
+          group.provider,
+          group.native_id,
+        ),
+      );
+    }
+    db.exec(
+      "CREATE UNIQUE INDEX sessions_identity ON sessions(source_project_id,provider,native_id)",
+    );
+    if (get("PRAGMA foreign_key_check")) fail("MIGRATION_FOREIGN_KEY");
+    db.exec("PRAGMA user_version=5");
   }
   function tx(fn) {
     db.exec("BEGIN IMMEDIATE");
@@ -137,26 +185,64 @@ function openStore(directory) {
     if (!row) fail("SESSION_NOT_FOUND");
     return row;
   }
-  function ensureSession(provider, namespace, folder, id, projectId) {
+  function ensureSession(
+    provider,
+    namespace,
+    folder,
+    id,
+    projectId,
+    existingOnly = false,
+  ) {
     const found = get(
-      "SELECT * FROM sessions WHERE provider=? AND namespace=? AND folder=? AND native_id=?",
+      "SELECT * FROM sessions WHERE source_project_id=? AND provider=? AND native_id=?",
+      projectId,
       provider,
-      namespace,
-      folder,
       id,
     );
-    if (found) return found;
+    if (found) {
+      // Codex inventory lists child threads as ordinary threads. Keep their
+      // stricter resume policy regardless of which source arrived first.
+      if (namespace === "codex-subagent" && found.namespace !== namespace) {
+        run("UPDATE sessions SET namespace=? WHERE id=?", namespace, found.id);
+        found.namespace = namespace;
+      }
+      return { row: found, created: false };
+    }
+    if (existingOnly) return { row: null, created: false };
     const sid = randomUUID();
     run(
-      "INSERT INTO sessions(id,provider,namespace,folder,native_id,project_id) VALUES(?,?,?,?,?,?)",
+      "INSERT INTO sessions(id,provider,namespace,folder,native_id,project_id,source_project_id) VALUES(?,?,?,?,?,?,?)",
       sid,
       provider,
       namespace,
       folder,
       id,
       projectId,
+      projectId,
     );
-    return session(sid);
+    return { row: session(sid), created: true };
+  }
+  // A parent can arrive after its children. Resolve the native ID in the
+  // same collection scope at read time, independent of display assignment.
+  function applySource(s, item) {
+    const isChild =
+      s.namespace.endsWith("-subagent") || item.kind === "subagent";
+    const kind = isChild ? "subagent" : item.kind;
+    if (!kind) return;
+    if (!["normal", "subagent", "exec"].includes(kind))
+      fail("INVALID_SOURCE_KIND");
+    const parent =
+      isChild && native(item.parentId) && item.parentId !== s.native_id
+        ? item.parentId
+        : s.parent_native_id;
+    if (s.kind === kind && s.parent_native_id === parent) return;
+    run(
+      "UPDATE sessions SET kind=?,parent_native_id=?,namespace=? WHERE id=?",
+      kind,
+      parent,
+      isChild ? s.provider + "-subagent" : s.namespace,
+      s.id,
+    );
   }
   function snapshot() {
     const pending = new Map();
@@ -169,12 +255,17 @@ function openStore(directory) {
     return {
       projects: all("SELECT * FROM projects ORDER BY name"),
       sessions: all(
-        "SELECT * FROM sessions ORDER BY last_observed_at IS NULL,COALESCE(last_observed_at,source_updated_at) DESC,id",
+        `SELECT s.*,p.id AS parent_session_id FROM sessions s
+         LEFT JOIN sessions p ON p.source_project_id=s.source_project_id AND p.provider=s.provider
+           AND p.native_id=s.parent_native_id AND p.id<>s.id
+         ORDER BY s.last_observed_at IS NULL,COALESCE(s.last_observed_at,s.source_updated_at) DESC,s.id`,
       ).map((s) => ({
         id: s.id,
         provider: s.provider,
         nativeId: s.native_id,
         namespace: s.namespace,
+        kind: s.kind,
+        parentSessionId: s.parent_session_id,
         projectId: s.project_id,
         folder: s.folder,
         title: s.title,
@@ -255,9 +346,9 @@ function openStore(directory) {
       ["UserPromptSubmit", "Stop"].includes(event)
     ) {
       const prior = get(
-        "SELECT id,event FROM observations WHERE provider=? AND folder=? AND native_id=? AND event IN ('UserPromptSubmit','Stop') ORDER BY rowid DESC LIMIT 1",
+        "SELECT o.id,o.event FROM observations o JOIN sessions s ON s.id=o.session_id WHERE s.provider=? AND s.source_project_id=? AND s.native_id=? AND o.event IN ('UserPromptSubmit','Stop') ORDER BY o.rowid DESC LIMIT 1",
         provider,
-        folder,
+        project.id,
         id,
       );
       oid =
@@ -268,8 +359,13 @@ function openStore(directory) {
       if (get("SELECT id FROM observations WHERE id=?", oid))
         return { status: "duplicate", observationId: oid };
       const s = id
-        ? ensureSession(provider, namespace, folder, id, project.id)
+        ? ensureSession(provider, namespace, folder, id, project.id).row
         : null;
+      if (s && child)
+        applySource(s, {
+          kind: "subagent",
+          parentId: provider === "claude" && agent ? group : null,
+        });
       run(
         "INSERT INTO observations(id,provider,folder,session_id,native_id,group_id,agent_id,run_id,event,source_at,received_at,resolved) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         oid,
@@ -374,7 +470,7 @@ function openStore(directory) {
         if (
           probe.prepare("PRAGMA integrity_check").get().integrity_check !==
             "ok" ||
-          ![1, 2, 3, VERSION].includes(
+          ![1, 2, 3, 4, 5, VERSION].includes(
             probe.prepare("PRAGMA user_version").get().user_version,
           )
         )
@@ -393,6 +489,10 @@ function openStore(directory) {
           "mutations",
         ])
           probe.prepare(`SELECT * FROM ${table} LIMIT 0`).all();
+        if (probe.prepare("PRAGMA user_version").get().user_version >= 6)
+          probe
+            .prepare("SELECT kind,parent_native_id FROM sessions LIMIT 0")
+            .all();
         if (probe.prepare("PRAGMA user_version").get().user_version >= 3)
           probe
             .prepare(
@@ -461,8 +561,9 @@ function openStore(directory) {
     });
   }
   function mutate(op, a) {
-    if (op === "importProjects" || op === "backfill") {
-      const backfill = op === "backfill";
+    const metadataOnly = op === "refreshMetadata";
+    if (op === "importProjects" || op === "backfill" || metadataOnly) {
+      const backfill = op !== "importProjects";
       const object = (v) => v && typeof v === "object" && !Array.isArray(v);
       const keys = (v, names) =>
         object(v) && Object.keys(v).every((k) => names.includes(k));
@@ -527,8 +628,15 @@ function openStore(directory) {
               "updatedAt",
               "archived",
               "title",
+              "kind",
+              "parentId",
             ]) ||
             !["codex", "claude"].includes(item.provider) ||
+            (item.kind !== undefined &&
+              (item.provider !== "codex" ||
+                !["normal", "subagent", "exec"].includes(item.kind))) ||
+            (item.parentId !== undefined &&
+              (item.kind !== "subagent" || !native(item.parentId))) ||
             !native(item.id)
           )
             fail("INVALID_IMPORT_ITEM");
@@ -564,6 +672,8 @@ function openStore(directory) {
             updatedAt,
             archived: item.archived == null ? null : item.archived ? 1 : 0,
             title,
+            kind: item.kind,
+            parentId: item.parentId,
             group,
           };
           const identity = JSON.stringify([row.provider, row.path, row.id]),
@@ -572,6 +682,8 @@ function openStore(directory) {
             if (
               previous.updatedAt !== row.updatedAt ||
               previous.archived !== row.archived ||
+              previous.kind !== row.kind ||
+              previous.parentId !== row.parentId ||
               previous.title !== row.title
             )
               fail("INVALID_IMPORT_DUPLICATE");
@@ -601,23 +713,37 @@ function openStore(directory) {
       const counts = { codex: 0, claude: 0 };
       for (const row of rows) {
         canonical(row.path);
-        if (
-          get(
-            "SELECT id FROM sessions WHERE provider=? AND namespace=? AND folder=? AND native_id=?",
-            row.provider,
-            row.provider,
-            row.path,
-            row.id,
-          )
-        )
-          continue;
-        const s = ensureSession(
+        const { row: s, created } = ensureSession(
           row.provider,
           row.provider,
           row.path,
           row.id,
           projects.get(row.group.path).id,
+          metadataOnly,
         );
+        if (!s) continue;
+        applySource(s, row);
+        if (!created) {
+          if (
+            metadataOnly &&
+            !s.source_updated_at &&
+            !s.last_observed_at &&
+            row.updatedAt
+          )
+            run(
+              "UPDATE sessions SET source_updated_at=? WHERE id=?",
+              row.updatedAt,
+              s.id,
+            );
+          if (!s.title && row.title)
+            run(
+              "UPDATE sessions SET title=?,folder=? WHERE id=?",
+              row.title,
+              row.path,
+              s.id,
+            );
+          continue;
+        }
         run(
           "UPDATE sessions SET title=?,source_updated_at=?,archived=? WHERE id=?",
           row.title,
@@ -654,6 +780,18 @@ function openStore(directory) {
         name = text(a.name || path.basename(real), 200);
       if (!name.trim()) fail("EMPTY_NAME");
       run("INSERT INTO projects VALUES(?,?,?)", id, name, real);
+      // A newly registered nested root takes ownership only of paths that
+      // were previously under a less specific registration.
+      run(
+        `UPDATE sessions SET source_project_id=?
+        WHERE (folder=? OR substr(folder,1,length(?))=?)
+        AND source_project_id IN (SELECT id FROM projects WHERE length(path)<length(?))`,
+        id,
+        real,
+        real + path.sep,
+        real + path.sep,
+        real,
+      );
       return { id, name, path: real };
     }
     if (op === "inventory") {
@@ -693,20 +831,22 @@ function openStore(directory) {
           } catch {}
         }
         if (!id) continue;
-        const itemFolder = item.path
-          ? folderFor(item.path).real
-          : fs.realpathSync(a.path);
-        const s = ensureSession(
+        const location = folderFor(item.path || a.path);
+        if (location.project.id !== project.id)
+          fail("INVENTORY_OUTSIDE_PROJECT");
+        const { row: s } = ensureSession(
           a.provider,
           namespace,
-          itemFolder,
+          location.real,
           id,
           project.id,
         );
+        applySource(s, item);
         if (typeof item.title === "string" && item.title.trim())
           run(
-            "UPDATE sessions SET title=? WHERE id=?",
+            "UPDATE sessions SET title=?,folder=? WHERE id=?",
             text(item.title, 1000),
+            location.real,
             s.id,
           );
         const updatedAt =
@@ -771,7 +911,7 @@ function openStore(directory) {
       };
       if (op === "note") {
         if (Object.hasOwn(a, "next")) fail("NEXT_ITEMS_REQUIRED");
-        free = text(a.free);
+        free = text(a.free, Math.max(20000, [...s.free_note].length));
       } else if (op === "addNext") {
         itemId = randomUUID();
         run(

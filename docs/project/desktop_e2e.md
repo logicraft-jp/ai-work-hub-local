@@ -1,6 +1,6 @@
 # デスクトップ画面試験
 
-Electron の UI、保存結果、収集結果の表示を変更するタスクでは、ビルド済みアプリで対象操作を確認する。公開 Web サーバーと mobile E2E は対象外。根拠は `README.md:3`、`README.md:42`。
+Electron の UI、保存結果、収集結果の表示を変更するタスクでは、ビルド済みアプリで対象操作を確認する。公開 Web サーバーと mobile E2E は対象外。根拠は `README.md:3`、`README.md:56`。
 
 ## 実行方法
 
@@ -12,6 +12,7 @@ Electron の UI、保存結果、収集結果の表示を変更するタスク�
 | 対象 | コマンド | 主な確認 |
 | --- | --- | --- |
 | 基本操作、Hook、オフライン | `node scripts/offline.cjs` | 合成 Hook の保存と表示、ネットワークを遮断した画面操作 |
+| セッション一覧 | `node scripts/grouping-e2e.cjs` | 親子の展開、無題の表示、コマンド実行の表示切替 |
 | 処理中表示 | `node scripts/running-e2e.cjs` | 合成セッションとイベントによる状態表示 |
 | 次回メモ | `node scripts/checklist-e2e.cjs` | 複数行メモ、チェック項目、保存と表示 |
 | 初回設定・Hook 設定 | `node scripts/setup-e2e.cjs` | 一時 Codex/Claude 設定での連携操作 |
