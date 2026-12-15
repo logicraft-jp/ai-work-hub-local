@@ -37,7 +37,7 @@ try {
   showExec = localStorage.getItem("awh-show-exec") === "true";
 } catch {}
 const ordinaryList = () =>
-  !["review", "next", "tasks", "settings"].includes(view);
+  !["review", "unread", "next", "tasks", "settings"].includes(view);
 const treeList = () => ordinaryList() && !query && !filter;
 const when = (t) =>
   t
@@ -68,6 +68,7 @@ let reports = [],
   epoch = 0;
 const nav = [
   ["review", "要確認", "inbox"],
+  ["unread", "未読", "mail"],
   ["all", "すべて", "layers"],
   ["none", "未分類", "folder-input"],
   ["next", "次回メモ", "notebook-pen"],
@@ -251,28 +252,36 @@ function options(id) {
     .join("");
 }
 function sidebar() {
+  const counts = {
+    review: state.sessions.filter(needs).length,
+    unread: state.sessions.filter((s) => s.unread).length,
+    next: state.sessions.reduce((n, s) => n + pending(s).length, 0),
+  };
   const link = ([id, name, i], count = "") =>
     btn(
       "nav",
-      `${projectDot(id)}<span>${esc(name)}</span><small>${count}</small>`,
+      `${projectDot(id)}<span>${esc(name)}</span><small${id === "unread" && count ? ' class="unreadCount"' : ""}>${count}</small>`,
       i,
       view === id ? "active" : "",
       id,
     );
-  return `<aside><div class="brand">AI Work Hub<small>この Mac の作業一覧</small></div><nav>${nav.map((n) => link(n, n[0] === "review" ? state.sessions.filter(needs).length : n[0] === "next" ? state.sessions.reduce((n, s) => n + pending(s).length, 0) : "")).join("")}</nav><h4>プロジェクト</h4><nav>${state.projects.map((p) => link([p.id, p.name, ""])).join("")}${btn("folder", "フォルダを追加", "plus", "subtle")}</nav><footer>${link(["settings", "連携状況", "settings-2"], providers.some((p) => health(p).alert) ? "!" : "")}</footer></aside>`;
+  return `<aside><div class="brand">AI Work Hub<small>この Mac の作業一覧</small></div><nav>${nav.map((n) => link(n, counts[n[0]])).join("")}</nav><h4>プロジェクト</h4><nav>${state.projects.map((p) => link([p.id, p.name, ""])).join("")}${btn("folder", "フォルダを追加", "plus", "subtle")}</nav><footer>${link(["settings", "連携状況", "settings-2"], providers.some((p) => health(p).alert) ? "!" : "")}</footer></aside>`;
 }
 function rows() {
+  // Keep the opened detail in place when its unread badge disappears.
   const matches = state.sessions.filter(
     (s) =>
       (view === "review"
         ? needs(s)
-        : view === "all"
-          ? true
-          : view === "next"
-            ? pending(s).length
-            : view === "none"
-              ? !s.projectId
-              : s.projectId === view) &&
+        : view === "unread"
+          ? s.unread || (detail && s.id === selected)
+          : view === "all"
+            ? true
+            : view === "next"
+              ? pending(s).length
+              : view === "none"
+                ? !s.projectId
+                : s.projectId === view) &&
       (!treeList() || showExec || s.kind !== "exec") &&
       (!filter ||
         s.provider === filter ||
@@ -510,8 +519,11 @@ function historyLink(id = "") {
     id,
   );
 }
+function unreadBadge(s) {
+  return s.unread ? '<span class="unreadBadge">未読</span>' : "";
+}
 function nextRow(s) {
-  return `<div class="memoGroup ${s.id === selected ? "current" : ""}">${btn("session", `<b>${esc(label(s))}</b><div>${ai(s.provider)} · ${projectLabel(s.projectId)}</div>${s.status === "running" ? runningBadge(s) : ""}`, "", "session", s.id)}${checklist(s)}</div>`;
+  return `<div class="memoGroup ${s.id === selected ? "current" : ""}">${btn("session", `${unreadBadge(s)}<b>${esc(label(s))}</b><div>${ai(s.provider)} · ${projectLabel(s.projectId)}</div>${s.status === "running" ? runningBadge(s) : ""}`, "", "session", s.id)}${checklist(s)}</div>`;
 }
 function noteEditor(s) {
   return `<div class="line wrap memoTitle"><strong>次回メモ</strong><span class="spacer"></span>${historyLink(s.id)}${btn("addNext", "追加", "plus", "accent", s.id)}</div>
@@ -575,11 +587,11 @@ function sessionRow(s) {
                 ? "（親子関係を確認できません）"
                 : "")
         : "";
-  return `<div class="sessionTree depth-${Math.min(s.treeDepth || 0, 4)}"><div class="row ${s.id === selected ? "current" : ""}"><input aria-label="${esc(label(s))}を選択" type="checkbox" data-mark="${s.id}" ${marks.has(s.id) ? "checked" : ""}>${btn("session", `<b>${esc(label(s))}</b><div>${ai(s.provider)}　·　${projectLabel(s.projectId)}${type}</div><div class="line sessionStatus">${badge(s)}<time>${when(s.lastObservedAt || s.sourceUpdatedAt)}</time></div>`, "", "session", s.id)}</div>${nested}</div>`;
+  return `<div class="sessionTree depth-${Math.min(s.treeDepth || 0, 4)}"><div class="row ${s.id === selected ? "current" : ""}"><input aria-label="${esc(label(s))}を選択" type="checkbox" data-mark="${s.id}" ${marks.has(s.id) ? "checked" : ""}>${btn("session", `${unreadBadge(s)}<b>${esc(label(s))}</b><div>${ai(s.provider)}　·　${projectLabel(s.projectId)}${type}</div><div class="line sessionStatus">${badge(s)}<time>${when(s.lastObservedAt || s.sourceUpdatedAt)}</time></div>`, "", "session", s.id)}</div>${nested}</div>`;
 }
 function list(items) {
   const heading = nav.find((n) => n[0] === view)?.[1] || project(view);
-  return `<section class="list"><div class="listhead"><div class="line wrap memoListHead"><h1>${esc(heading)} <small>${view === "next" ? items.reduce((n, s) => n + pending(s).length, 0) : items.length}</small></h1>${view === "next" ? historyLink() + (state.sessions.length ? btn("addNext", "追加", "plus", "accent") : "") : ""}</div><div class="line"><input type="search" id="query" placeholder="セッションを検索   ⌘ K" value="${esc(query)}"><select id="filter" aria-label="絞り込み">${[
+  return `<section class="list"><div class="listhead"><div class="line wrap memoListHead"><h1>${esc(heading)} <small>${view === "next" ? items.reduce((n, s) => n + pending(s).length, 0) : view === "unread" ? items.filter((s) => s.unread).length : items.length}</small></h1>${view === "next" ? historyLink() + (state.sessions.length ? btn("addNext", "追加", "plus", "accent") : "") : ""}</div><div class="line"><input type="search" id="query" placeholder="セッションを検索   ⌘ K" value="${esc(query)}"><select id="filter" aria-label="絞り込み">${[
     ["", "すべて"],
     ["codex", "Codex"],
     ["claude", "Claude Code"],
@@ -594,7 +606,7 @@ function list(items) {
     .join("")}</select></div>
  ${ordinaryList() ? `<label class="execVisibility"><input id="showExec" type="checkbox" ${showExec ? "checked" : ""}>コマンド実行も表示${query || filter ? "（検索・絞り込み中はすべて表示）" : ""}</label>` : ""}
  ${marks.size ? `<div class="line batch">${marks.size}件<select id="batch" aria-label="一括変更先">${options()}</select>${btn("batch", "移動")}${btn("clear", "解除")}</div>` : ""}</div>
- <div class="scroll">${items.map(view === "next" ? nextRow : sessionRow).join("") || `<div class="empty">${icon("circle-check")}${filter.startsWith("running-") && !query ? ai(filter.slice(8)) + " で処理中のセッションはありません" : view === "next" && !query && !filter ? "未完了の次回メモはありません" : view === "review" && !query && !filter ? "要確認はありません" : "該当するセッションはありません"}${btn("all", "すべてを見る")}</div>`}</div><div class="keys">↑ ↓ 選択　 Enter 詳細　 Esc 一覧</div></section>`;
+ <div class="scroll">${items.map(view === "next" ? nextRow : sessionRow).join("") || `<div class="empty">${icon("circle-check")}${filter.startsWith("running-") && !query ? ai(filter.slice(8)) + " で処理中のセッションはありません" : view === "next" && !query && !filter ? "未完了の次回メモはありません" : view === "review" && !query && !filter ? "要確認はありません" : view === "unread" && !query && !filter ? "未読はありません" : "該当するセッションはありません"}${btn("all", "すべてを見る")}</div>`}</div><div class="keys">↑ ↓ 選択　 Enter 詳細　 Esc 一覧</div></section>`;
 }
 function taskList(s) {
   const tasks = state.tasks.filter((t) => !s || t.sessionId === s.id);
@@ -620,7 +632,7 @@ function panel(s) {
   if (!s)
     return '<article class="empty">セッションを選択してください</article>';
   const d = drafts.get(s.id) || s.notes;
-  return `<article class="scroll"><div class="line top wrap">${btn("back", "一覧", "arrow-left", "back")}${badge(s)}<span class="spacer"></span>${s.namespace === s.provider ? btn("open", "元の会話を開く", "external-link") : ""}</div>
+  return `<article class="scroll"><div class="line top wrap">${btn("back", "一覧", "arrow-left", "back")}${badge(s)}${s.unread ? btn("markRead", "既読にする", "mail-open", "subtle") : ""}<span class="spacer"></span>${s.namespace === s.provider ? btn("open", "元の会話を開く", "external-link") : ""}</div>
  <h1>${esc(label(s))}</h1><p>${ai(s.provider)}　·　${s.lastObservedAt ? "最終観測　" + when(s.lastObservedAt) : "履歴の更新　" + when(s.sourceUpdatedAt)}</p>
  <p>作業フォルダ　${esc(s.folder)}</p>
  ${s.kind === "subagent" ? `<p>サブエージェント${s.parentSessionId && find(s.parentSessionId) ? " · " + btn("related", "親の会話を開く", "", "link", s.parentSessionId) : " · 親の記録なし"}</p>` : s.kind === "exec" ? "<p>コマンド実行</p>" : ""}
@@ -906,6 +918,11 @@ function render() {
     if (pos != null) target.setSelectionRange(pos, end);
   }
 }
+async function markRead(s) {
+  if (!s?.unread) return;
+  await call("markRead", { id: s.id, statusRevision: s.statusRevision });
+  await refresh();
+}
 function navigate(next, id, selection = "") {
   view = next;
   selected = id;
@@ -1078,9 +1095,14 @@ document.addEventListener(
       case "session":
         selected = id;
         detail = true;
-        return render();
+        render();
+        return markRead(find(id));
       case "related":
-        return navigate("all", id);
+        navigate("all", id);
+        if (selected === id) return markRead(find(id));
+        return;
+      case "markRead":
+        return markRead(s);
       case "clear":
         marks.clear();
         return render();
@@ -1112,6 +1134,7 @@ document.addEventListener(
         });
         break;
       case "review":
+        await markRead(s);
         await call("review", { id: s.id, resultRevision: Number(id) });
         detail = false;
         message("結果を確認済みにしました");

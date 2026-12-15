@@ -39,7 +39,7 @@ function fixture(t) {
 }
 test("empty SQLite migration, permissions, reopen and offline note persistence", (t) => {
   const f = fixture(t);
-  assert.equal(f.store.snapshot().schemaVersion, 6);
+  assert.equal(f.store.snapshot().schemaVersion, 7);
   assert.equal(fs.statSync(f.store.filename).mode & 0o777, 0o600);
   f.hook("SessionStart");
   let s = f.store.snapshot().sessions[0];
@@ -526,7 +526,7 @@ test("v1 migration creates pre-update backup and retains rows", (t) => {
   const id = f.store.snapshot().sessions[0].id;
   const db = new DatabaseSync(f.store.filename);
   db.exec(
-    "ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity; ALTER TABLE sessions DROP COLUMN source_project_id; DROP TABLE pending_next; DROP TABLE completed_next; ALTER TABLE sessions DROP COLUMN source_updated_at; ALTER TABLE sessions DROP COLUMN archived; PRAGMA user_version=1;",
+    "ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity; ALTER TABLE sessions DROP COLUMN source_project_id; DROP TABLE pending_next; DROP TABLE completed_next; ALTER TABLE sessions DROP COLUMN source_updated_at; ALTER TABLE sessions DROP COLUMN archived; PRAGMA user_version=1;",
   );
   db.close();
   f.restart();
@@ -537,7 +537,7 @@ test("v1 migration creates pre-update backup and retains rows", (t) => {
   f.store.action("renameSession", { id, displayName: "変更後" });
   f.store.action("restore", { path: path.join(folder, saved) });
   assert.equal(f.store.snapshot().sessions[0].displayName, null);
-  assert.equal(f.store.snapshot().schemaVersion, 6);
+  assert.equal(f.store.snapshot().schemaVersion, 7);
   assert.equal(f.store.snapshot().sessions[0].id, id);
   assert(
     fs
@@ -638,4 +638,87 @@ test("batch 100 accepted, 101 rejected and restart after abrupt child exit keeps
     f.store.snapshot().sessions.filter((s) => !s.projectId).length,
     100,
   );
+});
+
+test("unread tracks status changes, preserves newer revisions and stays independent of review", (t) => {
+  const f = fixture(t);
+  f.hook("SessionStart");
+  let s = f.store.snapshot().sessions[0];
+  assert.equal(s.statusRevision, 0);
+  assert.equal(s.unread, false);
+  f.hook("UserPromptSubmit", { turn_id: "one", observation_id: "submit-one" });
+  s = f.store.snapshot().sessions[0];
+  assert.equal(s.statusRevision, 1);
+  assert.equal(s.unread, true);
+  f.store.action("markRead", { id: s.id, statusRevision: s.statusRevision });
+  f.hook("UserPromptSubmit", {
+    turn_id: "one",
+    observation_id: "submit-one-again",
+  });
+  s = f.store.snapshot().sessions[0];
+  assert.equal(s.statusRevision, 1);
+  assert.equal(s.unread, false);
+  f.hook("Stop", { turn_id: "one", observation_id: "stop-one" });
+  f.store.action("markRead", { id: s.id, statusRevision: 1 });
+  s = f.store.snapshot().sessions[0];
+  assert.equal(s.statusRevision, 2);
+  assert.equal(s.unread, true);
+  assert.equal(s.attention, true);
+  for (const invalid of [-1, 3, 0.5, "2", null])
+    assert.throws(
+      () => f.store.action("markRead", { id: s.id, statusRevision: invalid }),
+      { code: "INVALID_REVISION" },
+    );
+  f.store.action("markRead", { id: s.id, statusRevision: 2 });
+  f.store.action("markRead", { id: s.id, statusRevision: 0 });
+  f.restart();
+  s = f.store.snapshot().sessions[0];
+  assert.equal(s.unread, false);
+  assert.equal(s.attention, true);
+  f.hook("UserPromptSubmit", { turn_id: "two", observation_id: "submit-two" });
+  s = f.store.snapshot().sessions[0];
+  assert.equal(s.unread, true);
+  assert.equal(s.statusRevision, 3);
+  f.hook("Stop", { turn_id: "one", observation_id: "late-stop-one" });
+  assert.equal(f.store.snapshot().sessions[0].statusRevision, 3);
+  f.hook("PermissionRequest", { observation_id: "permission-two" });
+  s = f.store.snapshot().sessions[0];
+  assert.equal(s.status, "waiting");
+  assert.equal(s.statusRevision, 4);
+  f.hook("Stop", { turn_id: "two", observation_id: "stop-two" });
+  s = f.store.snapshot().sessions[0];
+  f.store.action("review", { id: s.id, resultRevision: s.resultRevision });
+  assert.equal(f.store.snapshot().sessions[0].unread, true);
+});
+
+test("v6 migration and backup restoration start existing sessions read and retain their metadata", (t) => {
+  const f = fixture(t);
+  f.hook("Stop");
+  const original = f.store.snapshot().sessions[0];
+  const raw = new DatabaseSync(f.store.filename);
+  raw.exec(
+    "ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; PRAGMA user_version=6",
+  );
+  raw.close();
+  f.restart();
+  let s = f.store.snapshot().sessions[0];
+  assert.deepEqual(s, { ...original, statusRevision: 0, unread: false });
+  const backupDir = path.join(f.root, "data", "backups");
+  const old = path.join(
+    backupDir,
+    fs
+      .readdirSync(backupDir)
+      .find((name) => name.startsWith("before-migration")),
+  );
+  const oldDb = new DatabaseSync(old, { readOnly: true });
+  assert.equal(oldDb.prepare("PRAGMA user_version").get().user_version, 6);
+  oldDb.close();
+  f.hook("UserPromptSubmit", { turn_id: "later" });
+  assert.equal(f.store.snapshot().sessions[0].unread, true);
+  const current = f.store.action("backup");
+  f.store.action("restore", { path: old });
+  assert.deepEqual(f.store.snapshot().sessions[0], s);
+  f.store.action("restore", current);
+  assert.equal(f.store.snapshot().sessions[0].unread, true);
+  assert.equal(f.store.snapshot().sessions[0].statusRevision, 1);
 });

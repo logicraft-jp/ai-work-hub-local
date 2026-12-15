@@ -1,6 +1,6 @@
 # DB スキーマと移行
 
-SQLite の hub.sqlite を使用する。schema version は 6（`src/store.cjs:6`）。列と制約の正本は `src/store.cjs:26`。
+SQLite の hub.sqlite を使用する。schema version は 7（`src/store.cjs:6`）。列と制約の正本は `src/store.cjs:26`。
 
 | テーブル | 責務 |
 | --- | --- |
@@ -19,3 +19,5 @@ SQLite の hub.sqlite を使用する。schema version は 6（`src/store.cjs:6`
 v5 で収集元ごとの重複を統合し、v6 で種別と親 ID を追加する。移行処理は `src/store.cjs:94`、統合処理は `src/merge-sessions.cjs:5`、移行と復元の試験は `test/session-merge.test.cjs` と `test/identity.test.cjs` を参照。
 
 DB 変更時は空 DB、対応する旧版 DB、移行失敗、バックアップ復元を匿名 fixture で検証する。既存の関連テストは `test/store.test.cjs:40`、`test/store.test.cjs:263`、`test/store.test.cjs:280`、`test/store.test.cjs:342`。
+
+UI-003 で v7 に移行する。sessions.status_revision と read_status_revision は 0 から開始し、旧データや履歴取得のみでは未読にしない。初回の unknown からの遷移を含め、保存された status が変わった場合だけ前者を増やす。

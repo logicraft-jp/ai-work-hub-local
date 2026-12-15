@@ -22,7 +22,7 @@ function fixture(t, seed = () => {}) {
   store.close();
   const raw = new DatabaseSync(path.join(dir, "hub.sqlite"));
   raw.exec(
-    "ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX IF EXISTS sessions_identity;",
+    "ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX IF EXISTS sessions_identity;",
   );
   if (
     raw
@@ -189,7 +189,7 @@ function fixture(t, seed = () => {}) {
 test("v4 migration merges folder duplicates and preserves notes, tasks, result review state and history", (t) => {
   const f = fixture(t),
     snap = f.store.snapshot();
-  assert.equal(snap.schemaVersion, 6);
+  assert.equal(snap.schemaVersion, 7);
   assert.equal(snap.sessions.length, 3);
   const merged = snap.sessions.find(
     (s) => s.provider === "claude" && s.title === "取得したタイトル",
@@ -334,7 +334,7 @@ test("failed v4 migration rolls back all changes and leaves an intact pre-migrat
     filename = db.filename;
   db.close();
   const raw = new DatabaseSync(filename);
-  raw.exec(`ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity;
+  raw.exec(`ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity;
     ALTER TABLE sessions DROP COLUMN source_project_id;
     PRAGMA user_version=4;
     INSERT INTO sessions(id,provider,namespace,native_id,folder) VALUES('legacy','claude','claude','orphan','/unregistered');`);

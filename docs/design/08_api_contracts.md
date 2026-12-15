@@ -9,3 +9,5 @@ Web HTTP API は対象外。renderer と main の契約は Electron IPC。
 - UI は ok が false の場合に操作エラーとして扱う（`src/ui.js:67`）。
 
 操作名と引数の正本は src/main.cjs の request と src/store.cjs の action / mutate。契約変更時は main、preload、UI、関連テストの整合を確認する。Hook は provider と標準入力 JSON を使い、入力上限と登録範囲を確認する（`src/hook.cjs:3`）。
+
+UI-003 では sessions に statusRevision（状態変更回数）と unread（真偽値）を返す。markRead({id, statusRevision}) は表示した回数まで既読にする。新しい変更を消さず、不正入力は操作エラーとする。成功時は更新後の状態を再取得する。

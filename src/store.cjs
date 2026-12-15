@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID, createHash } = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
-const VERSION = 6;
+const VERSION = 7;
 const fail = (code) => {
   const error = new Error(code);
   error.code = code;
@@ -92,13 +92,17 @@ function openStore(directory) {
           db.exec("PRAGMA user_version=4;");
         }
         if (version < 5) migrateIdentity();
-        db.exec(`ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'normal'
+        if (version < 6)
+          db.exec(`ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'normal'
             CHECK(kind IN ('normal','subagent','exec'));
           ALTER TABLE sessions ADD COLUMN parent_native_id TEXT;
           UPDATE sessions SET kind='subagent' WHERE namespace IN ('codex-subagent','claude-subagent');
           UPDATE sessions SET parent_native_id=substr(native_id,1,instr(native_id,'/')-1)
             WHERE namespace='claude-subagent' AND instr(native_id,'/')>1;
           PRAGMA user_version=6;`);
+        db.exec(`ALTER TABLE sessions ADD COLUMN status_revision INTEGER NOT NULL DEFAULT 0;
+          ALTER TABLE sessions ADD COLUMN read_status_revision INTEGER NOT NULL DEFAULT 0;
+          PRAGMA user_version=7;`);
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");
@@ -274,6 +278,8 @@ function openStore(directory) {
         displayName: s.display_name,
         status: s.status,
         lastObservedAt: s.last_observed_at,
+        statusRevision: s.status_revision,
+        unread: s.status_revision > s.read_status_revision,
         resultRevision: s.result_revision,
         reviewedRevision: s.reviewed_revision,
         assignmentRevision: s.assignment_revision,
@@ -489,6 +495,11 @@ function openStore(directory) {
         );
       } else if (event === "PermissionRequest")
         run("UPDATE sessions SET status=? WHERE id=?", "waiting", s.id);
+      run(
+        "UPDATE sessions SET status_revision=status_revision+1 WHERE id=? AND status<>?",
+        s.id,
+        s.status,
+      );
       if (stopped) {
         const revision = s.result_revision + 1;
         run("UPDATE sessions SET result_revision=? WHERE id=?", revision, s.id);
@@ -513,7 +524,7 @@ function openStore(directory) {
         if (
           probe.prepare("PRAGMA integrity_check").get().integrity_check !==
             "ok" ||
-          ![1, 2, 3, 4, 5, VERSION].includes(
+          ![1, 2, 3, 4, 5, 6, VERSION].includes(
             probe.prepare("PRAGMA user_version").get().user_version,
           )
         )
@@ -532,6 +543,12 @@ function openStore(directory) {
           "mutations",
         ])
           probe.prepare(`SELECT * FROM ${table} LIMIT 0`).all();
+        if (probe.prepare("PRAGMA user_version").get().user_version >= 7)
+          probe
+            .prepare(
+              "SELECT status_revision,read_status_revision FROM sessions LIMIT 0",
+            )
+            .all();
         if (probe.prepare("PRAGMA user_version").get().user_version >= 6)
           probe
             .prepare("SELECT kind,parent_native_id FROM sessions LIMIT 0")
@@ -1039,6 +1056,22 @@ function openStore(directory) {
         now,
       );
       return itemId ? { revision, itemId } : { revision };
+    }
+    if (op === "markRead") {
+      const s = session(a.id);
+      const revision = a.statusRevision;
+      if (
+        !Number.isSafeInteger(revision) ||
+        revision < 0 ||
+        revision > s.status_revision
+      )
+        fail("INVALID_REVISION");
+      run(
+        "UPDATE sessions SET read_status_revision=MAX(read_status_revision,?) WHERE id=?",
+        revision,
+        s.id,
+      );
+      return { revision };
     }
     if (op === "review") {
       const s = session(a.id);

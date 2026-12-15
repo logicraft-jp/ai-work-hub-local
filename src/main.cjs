@@ -453,6 +453,7 @@ if (!app.requestSingleInstanceLock()) {
       case "task":
       case "move":
       case "renameSession":
+      case "markRead":
       case "review":
       case "backup":
         return db.action(op, a);

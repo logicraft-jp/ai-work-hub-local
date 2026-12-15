@@ -256,13 +256,17 @@ test("v5 migration, backup and restore preserve Claude parent links and independ
     hook_event_name: "SubagentStop",
   });
   const before = f.db.snapshot();
+  for (const s of before.sessions) {
+    s.statusRevision = 0;
+    s.unread = false;
+  }
   const raw = new (require("node:sqlite").DatabaseSync)(f.db.filename);
   raw.exec(
-    "ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; PRAGMA user_version=5",
+    "ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; PRAGMA user_version=5",
   );
   raw.close();
   const after = f.db.snapshot();
-  assert.equal(after.schemaVersion, 6);
+  assert.equal(after.schemaVersion, 7);
   assert.deepEqual(after, before);
   assert.equal(
     after.sessions.find((s) => s.kind === "subagent").parentSessionId,
