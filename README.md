@@ -90,3 +90,7 @@ node scripts/unlink-e2e.cjs
 AI Work Hub Local は独立して開発している非公式のツールです。Anthropic と OpenAI による提供、承認、提携を示すものではありません。Claude、Claude Code、Codex、ChatGPT などの名称は、連携先を説明するために使用しています。
 
 Claude Code のセッション一覧の取得には、Anthropic の `@anthropic-ai/claude-agent-sdk` を使用します。SDK はこのリポジトリに含まれず、`npm ci` の実行時に npm から取得します。SDK の権利は Anthropic にあり、利用には [Anthropic の規約](https://code.claude.com/docs/en/legal-and-compliance)が適用されます。`npm run build` で作成したアプリには SDK の一部が含まれるため、第三者に配布する場合は事前に規約を確認してください。
+
+## ライセンス
+
+このリポジトリのソースコードと文書は [MIT License](LICENSE) で公開しています。依存パッケージと外部製品には、それぞれのライセンスや規約が適用されます。`@anthropic-ai/claude-agent-sdk` は MIT License の対象外です。
