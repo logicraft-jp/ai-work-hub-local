@@ -33,6 +33,11 @@ for (const [id, title] of [
     items: [{ id, title }],
   });
 }
+db.action("addNext", {
+  id: session("unread-two").id,
+  text: "印刷時の余白を確認する",
+  expectedRevision: 0,
+});
 let sequence = 0;
 function event(id, kind, turn = "turn-1") {
   db.ingest("codex", {
@@ -73,7 +78,10 @@ async function run() {
     await expect(nav("unread").locator("small")).toHaveText("2");
     // 起動時の自動選択と再描画では既読にしない。
     await expect(p.locator(".session .unreadBadge")).toHaveCount(2);
+    await expect(p.locator(".session .unreadDot")).toHaveCount(2);
     await expect(row("history-only").locator(".unreadBadge")).toHaveCount(0);
+    await nav("next").click();
+    await expect(row("unread-two").locator(".unreadDot")).toBeVisible();
     await nav("unread").click();
     await expect(p.locator(".session")).toHaveCount(2);
     await expect(nav("review").locator("small")).toHaveText("2");
@@ -82,6 +90,7 @@ async function run() {
     await expect(nav("unread").locator("small")).toHaveText("1");
     await expect(row("unread-one")).toBeVisible();
     await expect(row("unread-one").locator(".unreadBadge")).toHaveCount(0);
+    await expect(row("unread-one").locator(".unreadDot")).toHaveCount(0);
     await expect(p.locator("article h1")).toHaveText("商品一覧の見直し");
     await expect(p.locator("article [data-action=review]")).toHaveCount(1);
     await expect(nav("review").locator("small")).toHaveText("2");
@@ -91,6 +100,7 @@ async function run() {
     event("unread-one", "UserPromptSubmit", "turn-2");
     await expect(nav("unread").locator("small")).toHaveText("2");
     await expect(row("unread-one").locator(".unreadBadge")).toBeVisible();
+    await expect(row("unread-one").locator(".unreadDot")).toBeVisible();
     const invalid = await p.evaluate(
       (id) => window.hub.call("markRead", { id, statusRevision: -1 }),
       session("unread-one").id,
@@ -102,6 +112,41 @@ async function run() {
     await nav("all").click();
     await expect(row("history-only")).toBeVisible();
     await expect(row("history-only").locator(".unreadBadge")).toHaveCount(0);
+    await expect(row("history-only").locator(".unreadDot")).toHaveCount(0);
+    await expect(row("unread-one").locator(".unreadDot")).toHaveCount(0);
+    await expect(row("unread-two").locator(".unreadDot")).toBeVisible();
+    await p.screenshot({ path: root + "/mixed.png" });
+
+    // A collapsed child reports its own unread count without marking its parent.
+    db.action("inventory", {
+      provider: "codex",
+      path: cwd,
+      items: [
+        { id: "read-parent", title: "親の作業", kind: "normal" },
+        {
+          id: "unread-child",
+          title: "子の調査",
+          kind: "subagent",
+          parentId: "read-parent",
+        },
+      ],
+    });
+    event("unread-child", "UserPromptSubmit");
+    event("unread-child", "Stop");
+    const childToggle = p.locator(
+      '[data-action=toggleChildren][data-id="' +
+        session("read-parent").id +
+        '"]',
+    );
+    await expect(childToggle).toContainText("未読 1件");
+    await expect(row("read-parent").locator(".unreadDot")).toHaveCount(0);
+    await expect(row("unread-child")).toHaveCount(0);
+    await childToggle.click();
+    await expect(row("unread-child").locator(".unreadDot")).toBeVisible();
+    await row("unread-child").click();
+    await expect(row("unread-child").locator(".unreadDot")).toHaveCount(0);
+    await expect(childToggle).not.toContainText("未読 1件");
+    assert.equal(session("unread-child").unread, false);
     await nav("unread").click();
     await expect(row("unread-one")).toHaveCount(0);
     await expect(row("unread-two")).toBeVisible();
@@ -123,6 +168,8 @@ async function run() {
     assert(
       unreadBox && unreadBox.x >= 0 && unreadBox.x + unreadBox.width <= 480,
     );
+    const dotBox = await row("unread-two").locator(".unreadDot").boundingBox();
+    assert(dotBox && dotBox.x >= 0 && dotBox.x + dotBox.width <= 480);
     await p.screenshot({ path: root + "/small.png" });
     await p.locator("body").evaluate((body) => {
       document.activeElement?.blur();
@@ -143,7 +190,7 @@ async function run() {
     ).toBeVisible();
     assert.deepEqual(errors, []);
     console.log(
-      "PASS unread counts, initial selection, history exclusion, click and Enter acknowledgement, independent review, retained detail, restart, empty state, offline, wide and 480px screenshots",
+      "PASS unread counts, row dots and mixed list, collapsed child count, child acknowledgement, initial selection, history exclusion, click and Enter acknowledgement, independent review, retained detail, restart, empty state, offline, wide and 480px screenshots",
     );
   } finally {
     if (app) await app.close();

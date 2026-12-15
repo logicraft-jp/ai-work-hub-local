@@ -1232,3 +1232,17 @@ nav .unreadCount {
   float: left;
   margin-top: 2px;
 }
+
+.unreadDot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+.memoGroup .unreadDot {
+  float: right;
+  margin-top: 6px;
+}

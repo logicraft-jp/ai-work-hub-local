@@ -348,6 +348,7 @@ function rows() {
       invalidParent:
         s.parentSessionId && byId.has(s.parentSessionId) && !parentOf.has(s.id),
       childrenCount: nested.length,
+      childrenUnread: nested.filter((child) => child.unread).length,
       childrenAttention: nested.filter(needs).length,
       childrenRunning: nested.filter((child) => child.status === "running")
         .length,
@@ -522,8 +523,11 @@ function historyLink(id = "") {
 function unreadBadge(s) {
   return s.unread ? '<span class="unreadBadge">未読</span>' : "";
 }
+function unreadDot(s) {
+  return s.unread ? '<span class="unreadDot" aria-hidden="true"></span>' : "";
+}
 function nextRow(s) {
-  return `<div class="memoGroup ${s.id === selected ? "current" : ""}">${btn("session", `${unreadBadge(s)}<b>${esc(label(s))}</b><div>${ai(s.provider)} · ${projectLabel(s.projectId)}</div>${s.status === "running" ? runningBadge(s) : ""}`, "", "session", s.id)}${checklist(s)}</div>`;
+  return `<div class="memoGroup ${s.id === selected ? "current" : ""}">${btn("session", `${unreadDot(s)}${unreadBadge(s)}<b>${esc(label(s))}</b><div>${ai(s.provider)} · ${projectLabel(s.projectId)}</div>${s.status === "running" ? runningBadge(s) : ""}`, "", "session", s.id)}${checklist(s)}</div>`;
 }
 function noteEditor(s) {
   return `<div class="line wrap memoTitle"><strong>次回メモ</strong><span class="spacer"></span>${historyLink(s.id)}${btn("addNext", "追加", "plus", "accent", s.id)}</div>
@@ -572,7 +576,7 @@ async function changeNext(s, action, payload) {
 
 function sessionRow(s) {
   const nested = s.childrenCount
-    ? `<button class="childToggle" data-action="toggleChildren" data-id="${esc(s.id)}" aria-expanded="${expandedChildren.has(s.id)}">${expandedChildren.has(s.id) ? "▾" : "▸"} サブエージェント ${s.childrenCount}件${s.childrenAttention ? " · 要確認 " + s.childrenAttention + "件" : ""}${s.childrenRunning ? " · 処理中 " + s.childrenRunning + "件" : ""}</button>`
+    ? `<button class="childToggle" data-action="toggleChildren" data-id="${esc(s.id)}" aria-expanded="${expandedChildren.has(s.id)}">${expandedChildren.has(s.id) ? "▾" : "▸"} サブエージェント ${s.childrenCount}件${s.childrenUnread ? " · 未読 " + s.childrenUnread + "件" : ""}${s.childrenAttention ? " · 要確認 " + s.childrenAttention + "件" : ""}${s.childrenRunning ? " · 処理中 " + s.childrenRunning + "件" : ""}</button>`
     : "";
   const type =
     s.kind === "exec"
@@ -587,7 +591,7 @@ function sessionRow(s) {
                 ? "（親子関係を確認できません）"
                 : "")
         : "";
-  return `<div class="sessionTree depth-${Math.min(s.treeDepth || 0, 4)}"><div class="row ${s.id === selected ? "current" : ""}"><input aria-label="${esc(label(s))}を選択" type="checkbox" data-mark="${s.id}" ${marks.has(s.id) ? "checked" : ""}>${btn("session", `${unreadBadge(s)}<b>${esc(label(s))}</b><div>${ai(s.provider)}　·　${projectLabel(s.projectId)}${type}</div><div class="line sessionStatus">${badge(s)}<time>${when(s.lastObservedAt || s.sourceUpdatedAt)}</time></div>`, "", "session", s.id)}</div>${nested}</div>`;
+  return `<div class="sessionTree depth-${Math.min(s.treeDepth || 0, 4)}"><div class="row ${s.id === selected ? "current" : ""}"><input aria-label="${esc(label(s))}を選択" type="checkbox" data-mark="${s.id}" ${marks.has(s.id) ? "checked" : ""}>${btn("session", `${unreadBadge(s)}<b>${esc(label(s))}</b><div>${ai(s.provider)}　·　${projectLabel(s.projectId)}${type}</div><div class="line sessionStatus">${badge(s)}<time>${when(s.lastObservedAt || s.sourceUpdatedAt)}${unreadDot(s)}</time></div>`, "", "session", s.id)}</div>${nested}</div>`;
 }
 function list(items) {
   const heading = nav.find((n) => n[0] === view)?.[1] || project(view);
