@@ -144,6 +144,143 @@ test("parent retains unreviewed results while waiting for a child and exposes th
     assert.equal(state().resultRevision, revision + 1);
   }
 });
+test("Claude background Stop stays running until the final Stop without turn or capture IDs", (t) => {
+  const f = fixture(t);
+  const hook = (hook_event_name, extra = {}) =>
+    f.store.ingest("claude", {
+      cwd: f.folder,
+      session_id: "background-parent",
+      hook_event_name,
+      ...extra,
+    });
+  const state = () => f.store.snapshot().sessions[0];
+  hook("UserPromptSubmit");
+  const background = {
+    background_tasks: [
+      {
+        id: "FORBIDDEN_TASK_ID",
+        type: "shell",
+        status: "running",
+        command: "FORBIDDEN_COMMAND",
+        description: "FORBIDDEN_DESCRIPTION",
+      },
+      { id: "FORBIDDEN_AGENT_ID", type: "subagent", status: "running" },
+    ],
+  };
+  assert.equal(hook("Stop", background).status, "accepted");
+  assert.equal(hook("Stop", background).status, "duplicate");
+  assert.equal(state().status, "running");
+  assert.equal(state().attention, false);
+  assert.equal(state().resultRevision, 0);
+  f.restart();
+  assert.equal(state().status, "running");
+  assert.equal(hook("Stop", { background_tasks: [] }).status, "accepted");
+  assert.equal(state().status, "observed");
+  assert.equal(state().attention, true);
+  assert.equal(state().resultRevision, 1);
+  assert.equal(hook("Stop", { background_tasks: [] }).status, "duplicate");
+  assert.equal(hook("Stop", background).status, "duplicate");
+  assert.equal(state().status, "observed");
+  assert.equal(state().resultRevision, 1);
+  f.store.action("backup");
+  const combined =
+    fs.readFileSync(f.store.filename).toString() +
+    (fs.existsSync(f.store.filename + "-wal")
+      ? fs.readFileSync(f.store.filename + "-wal").toString()
+      : "") +
+    JSON.stringify(f.store.snapshot());
+  assert(!combined.includes("FORBIDDEN_"));
+});
+test("late Claude background Stop preserves a newer run and a completed run", (t) => {
+  const f = fixture(t);
+  const hook = (hook_event_name, extra = {}) =>
+    f.store.ingest("claude", {
+      cwd: f.folder,
+      session_id: "background-parent",
+      hook_event_name,
+      ...extra,
+    });
+  const state = () => f.store.snapshot().sessions[0];
+  const background_tasks = [{ id: "task", type: "shell", status: "running" }];
+  hook("UserPromptSubmit", {
+    turn_id: "old",
+    timestamp: "2026-12-15T00:00:00Z",
+  });
+  hook("UserPromptSubmit", {
+    turn_id: "new",
+    timestamp: "2026-12-15T00:02:00Z",
+  });
+  hook("Stop", {
+    turn_id: "old",
+    timestamp: "2026-12-15T00:01:00Z",
+    background_tasks,
+  });
+  assert.equal(state().status, "running");
+  assert.equal(state().resultRevision, 0);
+  hook("Stop", {
+    turn_id: "new",
+    timestamp: "2026-12-15T00:03:00Z",
+    background_tasks: [],
+  });
+  assert.equal(state().status, "observed");
+  hook("Stop", {
+    turn_id: "new",
+    timestamp: "2026-12-15T00:02:30Z",
+    background_tasks,
+    observation_id: "late-background",
+  });
+  assert.equal(state().status, "observed");
+  assert.equal(state().attention, true);
+  assert.equal(state().resultRevision, 1);
+});
+test("Claude background work without turn ID survives a delayed Stop and respects approval", (t) => {
+  const f = fixture(t);
+  const send = (hook_event_name, second, background_tasks = []) =>
+    f.store.ingest("claude", {
+      cwd: f.folder,
+      session_id: "parent",
+      hook_event_name,
+      background_tasks,
+      timestamp: new Date(1000 * second).toISOString(),
+    });
+  const active = [{ type: "shell", status: "running" }];
+  send("Stop", 3, active);
+  send("Stop", 2);
+  const state = () => f.store.snapshot().sessions[0];
+  assert.equal(state().status, "running");
+  assert.equal(state().attention, false);
+  send("PermissionRequest", 4);
+  send("Stop", 5, active);
+  assert.equal(state().status, "waiting");
+  send("Stop", 6);
+  assert.equal(state().status, "observed");
+});
+test("Codex Stop and Claude cron-only Stop still register results", (t) => {
+  const f = fixture(t);
+  for (const provider of ["codex", "claude"]) {
+    const hook = (hook_event_name, extra = {}) =>
+      f.store.ingest(provider, {
+        cwd: f.folder,
+        session_id: provider + "-ordinary",
+        hook_event_name,
+        ...extra,
+      });
+    hook("UserPromptSubmit");
+    hook("Stop", {
+      background_tasks:
+        provider === "codex"
+          ? [{ id: "task", type: "shell", status: "running" }]
+          : [],
+      session_crons: [
+        { id: "scheduled", recurring: true, prompt: "FORBIDDEN_CRON_PROMPT" },
+      ],
+    });
+    const s = f.store.snapshot().sessions.find((s) => s.provider === provider);
+    assert.equal(s.status, "observed");
+    assert.equal(s.attention, true);
+    assert.equal(s.resultRevision, 1);
+  }
+});
 test("Claude no turn results remain separately reviewable with durable capture IDs", (t) => {
   const f = fixture(t);
   for (const observation_id of ["capture-1", "capture-2", "capture-2"])

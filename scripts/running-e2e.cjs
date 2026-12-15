@@ -111,6 +111,34 @@ async function run() {
     await expect(p.locator("article em.running")).toHaveText(
       "Claude Code 処理中",
     );
+    const backgroundStop = {
+      observation_id: "claude-background-stop",
+      background_tasks: [
+        {
+          id: "shell-task",
+          type: "shell",
+          status: "running",
+          command: "FORBIDDEN_COMMAND",
+        },
+        { id: "agent-task", type: "subagent", status: "running" },
+      ],
+    };
+    const claudeSession = () =>
+      db.snapshot().sessions.find((s) => s.nativeId === "claude-one");
+    event("claude", "claude-one", "Stop", backgroundStop);
+    event("claude", "claude-one", "Stop", backgroundStop);
+    await expect(active("claude")).toContainText("1");
+    await expect(p.locator(".session em.running")).toHaveText(
+      "Claude Code 処理中",
+    );
+    await expect(
+      p.locator(".session").getByText("確認待ち", { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      p.locator("article").getByText("確認待ち", { exact: true }),
+    ).toHaveCount(0);
+    await expect(p.locator("article [data-action=review]")).toHaveCount(0);
+    assert.equal(claudeSession().resultRevision, 0);
     await p.screenshot({ path: root + "/wide.png" });
     await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].setSize(480, 550),
@@ -144,7 +172,7 @@ async function run() {
       "running provider buttons overlap",
     );
     await p.screenshot({ path: root + "/small.png" });
-    event("claude", "claude-one", "Stop");
+    event("claude", "claude-one", "Stop", { background_tasks: [] });
     await expect(active("claude")).toHaveCount(0);
     await expect(p.locator(".session")).toHaveCount(0);
     event("codex", "codex-one", "Stop");
@@ -153,6 +181,16 @@ async function run() {
     await expect(p.locator("header [data-action=runningAI]")).toHaveCount(0);
     await p.locator("#menu").click();
     await reviewTab.click();
+    const claudeRow = p.locator(
+      '.session[data-id="' + claudeSession().id + '"]',
+    );
+    await expect(claudeRow).toContainText("確認待ち");
+    await claudeRow.click();
+    await expect(
+      p.locator("article").getByText("確認待ち", { exact: true }),
+    ).toHaveCount(1);
+    assert.equal(claudeSession().resultRevision, 1);
+    await p.keyboard.press("Escape");
     await expect(parentRow).toContainText("確認待ち");
     await parentRow.click();
     await expect(

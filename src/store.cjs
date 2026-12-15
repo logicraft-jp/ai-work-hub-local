@@ -307,7 +307,7 @@ function openStore(directory) {
       Array.isArray(raw)
     )
       fail("INVALID_HOOK");
-    const event = raw.hook_event_name;
+    const hook = raw.hook_event_name;
     if (
       ![
         "SessionStart",
@@ -318,14 +318,35 @@ function openStore(directory) {
         "SubagentStop",
         "PermissionRequest",
         "Notification",
-      ].includes(event)
+      ].includes(hook)
     )
       fail("UNSUPPORTED_EVENT");
     const { real: folder, project } = folderFor(raw.cwd);
     const group = native(raw.session_id),
       agent = native(raw.agent_id),
       runId = native(raw.turn_id);
-    const child = event.startsWith("Subagent") || !!agent;
+    const child = hook.startsWith("Subagent") || !!agent;
+    // A Claude Stop can pause the parent until a background task wakes it.
+    // Keep only the boundary type, never task descriptions or commands.
+    const pending =
+      provider === "claude" &&
+      hook === "Stop" &&
+      !child &&
+      Array.isArray(raw.background_tasks) &&
+      raw.background_tasks.some(
+        (task) =>
+          typeof task?.status === "string" &&
+          task.status &&
+          ![
+            "completed",
+            "failed",
+            "killed",
+            "cancelled",
+            "canceled",
+            "stopped",
+          ].includes(task.status),
+      );
+    const event = pending ? "BackgroundPending" : hook;
     const namespace = child ? `${provider}-subagent` : provider;
     // Codex group identity cannot establish the individual child conversation.
     const id = child
@@ -345,14 +366,17 @@ function openStore(directory) {
       !runId &&
       !sourceAt &&
       id &&
-      ["UserPromptSubmit", "Stop"].includes(event)
+      ["UserPromptSubmit", "Stop", "BackgroundPending"].includes(event)
     ) {
       const prior = get(
-        "SELECT o.id,o.event FROM observations o JOIN sessions s ON s.id=o.session_id WHERE s.provider=? AND s.source_project_id=? AND s.native_id=? AND o.event IN ('UserPromptSubmit','Stop') ORDER BY o.rowid DESC LIMIT 1",
+        "SELECT o.id,o.event FROM observations o JOIN sessions s ON s.id=o.session_id WHERE s.provider=? AND s.source_project_id=? AND s.native_id=? AND o.event IN ('UserPromptSubmit','Stop','BackgroundPending') ORDER BY o.rowid DESC LIMIT 1",
         provider,
         project.id,
         id,
       );
+      // A delayed intermediate Stop must not reopen a completed turn.
+      if (pending && prior?.event === "Stop")
+        return { status: "duplicate", observationId: prior.id };
       oid =
         prior?.event === event ? prior.id : hash({ ...safe, after: prior?.id });
     }
@@ -415,7 +439,23 @@ function openStore(directory) {
       }
       const notOlder =
         !s.current_source_at || (sourceAt && sourceAt >= s.current_source_at);
-      if (
+      if (pending) {
+        if (
+          s.status !== "waiting" &&
+          (!s.current_run || s.current_run === runId) &&
+          previousRun?.status !== "observed" &&
+          (!sourceAt || notOlder) &&
+          (s.status !== "observed" ||
+            runId ||
+            (sourceAt &&
+              (!s.current_source_at || sourceAt > s.current_source_at)))
+        )
+          run(
+            "UPDATE sessions SET status='running',current_source_at=COALESCE(?,current_source_at) WHERE id=?",
+            sourceAt,
+            s.id,
+          );
+      } else if (
         submitted &&
         (!s.current_run ||
           (sourceAt && notOlder) ||
@@ -438,6 +478,7 @@ function openStore(directory) {
         );
       } else if (
         stopped &&
+        !(provider === "claude" && !runId && sourceAt && !notOlder) &&
         (!s.current_run || (runId && s.current_run === runId))
       ) {
         run(

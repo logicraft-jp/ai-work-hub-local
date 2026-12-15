@@ -10,3 +10,4 @@
 | UI-001 | Done | P1 | UI | renderer | 一覧でプロジェクトを色分けする | None | [個票](tasks/UI-001_project_colors.md) |
 | UI-002 | Done | P1 | UI | renderer | RGB・HEX でプロジェクト色を指定する | UI-001 | [個票](tasks/UI-002_custom_colors.md) |
 | FIX-001 | Done | P1 | DATA | store | 子の応答待ち中に親を処理中と表示する | SETUP-001 | [個票](tasks/FIX-001_parent.md) |
+| FIX-002 | Done | P1 | DATA | store | Claude Code のバックグラウンド作業中は親の終了を保留する | FIX-001 | [個票](tasks/FIX-002_background.md) |
