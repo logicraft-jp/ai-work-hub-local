@@ -892,6 +892,7 @@ form .memoItem {
   overflow-wrap: anywhere;
   min-width: 0;
 }
+#colorDialog,
 #memoDialog,
 #completed {
   width: min(580px, 92vw);
@@ -907,6 +908,7 @@ form .memoItem {
   display: flex;
   flex-direction: column;
 }
+#colorDialog::backdrop,
 #memoDialog::backdrop,
 #completed::backdrop {
   background: #16214457;
@@ -949,6 +951,7 @@ form .memoItem {
 .completedRow button {
   font-size: 12px;
 }
+#colorDialog h2,
 #memoDialog h2 {
   margin: 0;
   font-size: 18px;
@@ -1143,4 +1146,72 @@ em.running,
 }
 .sessionTree.depth-4 {
   margin-left: 56px;
+}
+
+.projectDot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  box-shadow: inset 0 0 0 1px #20263a38;
+  border-radius: 50%;
+  vertical-align: middle;
+  margin: 0 5px 2px 0;
+  flex: none;
+}
+nav .projectDot {
+  margin: 0 3px 0 4px;
+}
+.projectrow > div {
+  flex: 1 1 160px;
+  overflow-wrap: anywhere;
+}
+.projectrow label {
+  white-space: nowrap;
+}
+
+#colorDialog {
+  width: min(400px, 92vw);
+  max-height: 92vh;
+}
+.colorSample {
+  margin: 12px 0 16px;
+  background: #f5f7fc;
+  border-radius: 8px;
+  padding: 12px;
+  max-height: 70px;
+  overflow: auto;
+}
+.colorFields {
+  display: flex;
+  gap: 12px;
+  margin: 12px 0 6px;
+}
+.colorFields label {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.colorFields input {
+  display: block;
+  margin-top: 4px;
+  width: 100%;
+  height: 38px;
+  font:
+    14px ui-monospace,
+    monospace;
+}
+#colorPicker {
+  padding: 2px 5px;
+  cursor: pointer;
+}
+#colorDialog small {
+  color: var(--muted);
+}
+#colorError {
+  color: #b33030;
+  font-size: 13px;
+}
+#colorDialog .line.end {
+  margin: 18px 0 0;
 }

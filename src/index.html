@@ -120,6 +120,41 @@
       <div id="completedError" role="alert"></div>
       <div id="completedItems"></div>
     </dialog>
+    <dialog id="colorDialog" aria-labelledby="colorTitle">
+      <h2 id="colorTitle">プロジェクトの色</h2>
+      <div class="colorSample">
+        <i id="colorPreview" class="projectDot" aria-hidden="true"></i
+        ><strong id="colorName"></strong>
+      </div>
+      <div class="colorFields">
+        <label>色を選ぶ<input id="colorPicker" type="color" /></label>
+        <label
+          >HEX<input
+            id="colorHex"
+            type="text"
+            spellcheck="false"
+            placeholder="#FF5733"
+            autocomplete="off"
+        /></label>
+      </div>
+      <div class="colorFields">
+        <label
+          >R（赤）<input id="colorR" type="number" min="0" max="255"
+        /></label>
+        <label
+          >G（緑）<input id="colorG" type="number" min="0" max="255"
+        /></label>
+        <label
+          >B（青）<input id="colorB" type="number" min="0" max="255"
+        /></label>
+      </div>
+      <small>RGB はそれぞれ 0〜255 の整数で指定します。</small>
+      <div id="colorError" role="alert"></div>
+      <div class="line end">
+        <button id="colorCancel">キャンセル</button>
+        <button id="colorSave" class="primary">保存</button>
+      </div>
+    </dialog>
     <output role="status"></output>
   </body>
 </html>

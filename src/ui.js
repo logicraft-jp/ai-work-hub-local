@@ -75,6 +75,135 @@ const nav = [
 ];
 const project = (id) =>
   state.projects.find((p) => p.id === id)?.name || "未分類";
+const palette = {
+  blue: { name: "青", hex: "#2965D6" },
+  orange: { name: "オレンジ", hex: "#CE5909" },
+  teal: { name: "青緑", hex: "#00857C" },
+  purple: { name: "紫", hex: "#8742CB" },
+  pink: { name: "ピンク", hex: "#CB3379" },
+  green: { name: "緑", hex: "#538215" },
+  brown: { name: "茶", hex: "#925233" },
+  sky: { name: "水色", hex: "#0087B8" },
+};
+const isHex = (value) => /^#[0-9a-f]{6}$/i.test(value);
+const colorHex = (value) => palette[value]?.hex ?? value;
+const projectColors = new Map();
+const colorKey = (id) => "awh-project-color:" + id;
+function assignProjectColors(projects) {
+  const colors = Object.keys(palette);
+  const counts = Object.fromEntries(colors.map((color) => [color, 0]));
+  for (const { id } of projects) {
+    if (!projectColors.has(id)) {
+      try {
+        const saved = localStorage.getItem(colorKey(id));
+        if (colors.includes(saved) || isHex(saved))
+          projectColors.set(id, saved);
+      } catch {}
+    }
+    const current = projectColors.get(id);
+    const preset = colors.find((c) => palette[c].hex === colorHex(current));
+    if (preset) counts[preset]++;
+  }
+  let failed = false;
+  for (const { id } of projects) {
+    if (projectColors.has(id)) continue;
+    const least = Math.min(...Object.values(counts));
+    const color = colors.find((c) => counts[c] === least);
+    counts[color]++;
+    projectColors.set(id, color);
+    try {
+      localStorage.setItem(colorKey(id), color);
+    } catch {
+      failed = true;
+    }
+  }
+  if (failed) message("プロジェクトの色を保存できませんでした。", true);
+}
+function projectDot(id) {
+  const hex = colorHex(projectColors.get(id));
+  return hex
+    ? `<i class="projectDot" data-hex="${hex}" aria-hidden="true"></i>`
+    : "";
+}
+function paintDots(root) {
+  for (const dot of root.querySelectorAll(".projectDot[data-hex]"))
+    dot.style.backgroundColor = dot.dataset.hex;
+}
+const projectLabel = (id) => projectDot(id) + esc(project(id));
+function colorPicker(p) {
+  const current = projectColors.get(p.id);
+  const choices = Object.entries(palette).map(
+    ([color, { name }]) =>
+      `<option value="${color}" ${color === current ? "selected" : ""}>${name}</option>`,
+  );
+  if (isHex(current))
+    choices.push(
+      `<option selected disabled value="${current}">${current}</option>`,
+    );
+  return `<label>色 <select id="color-${esc(p.id)}" data-project-color="${esc(p.id)}" aria-label="${esc(p.name)}の色">${choices.join("")}<option value="custom">カスタム…</option></select></label>`;
+}
+function saveColor(id, value) {
+  try {
+    localStorage.setItem(colorKey(id), value);
+    projectColors.set(id, value);
+    return true;
+  } catch {
+    const error = "プロジェクトの色を保存できませんでした。";
+    if (colorDialog.open) $("#colorError").textContent = error;
+    else message(error, true);
+    return false;
+  }
+}
+const colorDialog = $("#colorDialog"),
+  picker = $("#colorPicker"),
+  hexInput = $("#colorHex"),
+  channels = [$("#colorR"), $("#colorG"), $("#colorB")];
+
+function syncColor(source) {
+  let hex = picker.value;
+  const fromRGB = channels.includes(source);
+  if (source === hexInput) {
+    hex = hexInput.value.trim();
+    if (!hex.startsWith("#")) hex = "#" + hex;
+  } else if (fromRGB) {
+    hex = channels.every((input) => input.value !== "" && input.validity.valid)
+      ? "#" +
+        channels
+          .map((input) => input.valueAsNumber.toString(16).padStart(2, "0"))
+          .join("")
+      : "";
+  }
+  const valid = isHex(hex);
+  $("#colorSave").disabled = !valid;
+  $("#colorError").textContent = valid
+    ? ""
+    : fromRGB
+      ? "RGB は 0〜255 の整数で入力してください。"
+      : "HEX は #FF5733 のように16進数6桁で入力してください。";
+  if (!valid) return;
+  if (source !== picker) picker.value = hex;
+  if (source !== hexInput) hexInput.value = hex.toUpperCase();
+  if (!fromRGB)
+    channels.forEach((input, i) => {
+      input.value = parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
+    });
+  $("#colorPreview").style.backgroundColor = hex;
+}
+function editColor(id) {
+  colorDialog.dataset.project = id;
+  $("#colorName").textContent = project(id);
+  picker.value = colorHex(projectColors.get(id));
+  syncColor(picker);
+  colorDialog.showModal();
+}
+colorDialog.addEventListener("input", (event) => syncColor(event.target));
+$("#colorCancel").addEventListener("click", () => colorDialog.close());
+$("#colorSave").addEventListener("click", () => {
+  if (!saveColor(colorDialog.dataset.project, picker.value.toUpperCase()))
+    return;
+  colorDialog.close();
+  render();
+});
 const find = (id) => state.sessions.find((s) => s.id === id);
 const needs = (s) => s.attention || s.status === "waiting";
 function message(t, error = false) {
@@ -110,6 +239,7 @@ async function refresh() {
     step = data.projects.length ? 2 : 1;
   }
   state = data;
+  assignProjectColors(data.projects);
   render();
 }
 function options(id) {
@@ -124,12 +254,12 @@ function sidebar() {
   const link = ([id, name, i], count = "") =>
     btn(
       "nav",
-      `<span>${esc(name)}</span><small>${count}</small>`,
+      `${projectDot(id)}<span>${esc(name)}</span><small>${count}</small>`,
       i,
       view === id ? "active" : "",
       id,
     );
-  return `<aside><div class="brand">AI Work Hub<small>この Mac の作業一覧</small></div><nav>${nav.map((n) => link(n, n[0] === "review" ? state.sessions.filter(needs).length : n[0] === "next" ? state.sessions.reduce((n, s) => n + pending(s).length, 0) : "")).join("")}</nav><h4>プロジェクト</h4><nav>${state.projects.map((p) => link([p.id, p.name, "folder"])).join("")}${btn("folder", "フォルダを追加", "plus", "subtle")}</nav><footer>${link(["settings", "連携状況", "settings-2"], providers.some((p) => health(p).alert) ? "!" : "")}</footer></aside>`;
+  return `<aside><div class="brand">AI Work Hub<small>この Mac の作業一覧</small></div><nav>${nav.map((n) => link(n, n[0] === "review" ? state.sessions.filter(needs).length : n[0] === "next" ? state.sessions.reduce((n, s) => n + pending(s).length, 0) : "")).join("")}</nav><h4>プロジェクト</h4><nav>${state.projects.map((p) => link([p.id, p.name, ""])).join("")}${btn("folder", "フォルダを追加", "plus", "subtle")}</nav><footer>${link(["settings", "連携状況", "settings-2"], providers.some((p) => health(p).alert) ? "!" : "")}</footer></aside>`;
 }
 function rows() {
   const matches = state.sessions.filter(
@@ -381,12 +511,13 @@ function historyLink(id = "") {
   );
 }
 function nextRow(s) {
-  return `<div class="memoGroup ${s.id === selected ? "current" : ""}">${btn("session", `<b>${esc(label(s))}</b><div>${ai(s.provider)} · ${esc(project(s.projectId))}</div>${s.status === "running" ? runningBadge(s) : ""}`, "", "session", s.id)}${checklist(s)}</div>`;
+  return `<div class="memoGroup ${s.id === selected ? "current" : ""}">${btn("session", `<b>${esc(label(s))}</b><div>${ai(s.provider)} · ${projectLabel(s.projectId)}</div>${s.status === "running" ? runningBadge(s) : ""}`, "", "session", s.id)}${checklist(s)}</div>`;
 }
 function noteEditor(s) {
   return `<div class="line wrap memoTitle"><strong>次回メモ</strong><span class="spacer"></span>${historyLink(s.id)}${btn("addNext", "追加", "plus", "accent", s.id)}</div>
  ${checklist(s) || "<p>未完了の次回メモはありません。</p>"}`;
 }
+let completedRows;
 function drawCompleted() {
   const items = state.completedNext.filter(
     (item) => !completedScope || item.sessionId === completedScope,
@@ -398,11 +529,15 @@ function drawCompleted() {
     items
       .map((item) => {
         const s = find(item.sessionId);
-        return `<div class="completedRow"><div><small>${esc(label(s))} · ${esc(project(s.projectId))}</small><div class="completedText">${esc(item.text)}</div><small>${esc(new Date(item.completedAt).toLocaleString("ja-JP"))} 完了</small></div><section class="completedTools">${btn("copyNext", "コピー", "copy", "", item.id)}${btn("reopenNext", "未完了に戻す", "undo-2", "", item.id)}</section></div>`;
+        return `<div class="completedRow"><div><small>${esc(label(s))} · ${projectLabel(s.projectId)}</small><div class="completedText">${esc(item.text)}</div><small>${esc(new Date(item.completedAt).toLocaleString("ja-JP"))} 完了</small></div><section class="completedTools">${btn("copyNext", "コピー", "copy", "", item.id)}${btn("reopenNext", "未完了に戻す", "undo-2", "", item.id)}</section></div>`;
       })
       .join("") || "<p>完了した次回メモはありません。</p>";
   const body = $("#completedItems");
-  if (body.innerHTML !== rows) body.innerHTML = rows;
+  if (completedRows !== rows) {
+    body.innerHTML = rows;
+    paintDots(body);
+    completedRows = rows;
+  }
 }
 async function changeNext(s, action, payload) {
   const error = $("#completedError");
@@ -440,7 +575,7 @@ function sessionRow(s) {
                 ? "（親子関係を確認できません）"
                 : "")
         : "";
-  return `<div class="sessionTree depth-${Math.min(s.treeDepth || 0, 4)}"><div class="row ${s.id === selected ? "current" : ""}"><input aria-label="${esc(label(s))}を選択" type="checkbox" data-mark="${s.id}" ${marks.has(s.id) ? "checked" : ""}>${btn("session", `<b>${esc(label(s))}</b><div>${ai(s.provider)}　·　${esc(project(s.projectId))}${type}</div><div class="line sessionStatus">${badge(s)}<time>${when(s.lastObservedAt || s.sourceUpdatedAt)}</time></div>`, "", "session", s.id)}</div>${nested}</div>`;
+  return `<div class="sessionTree depth-${Math.min(s.treeDepth || 0, 4)}"><div class="row ${s.id === selected ? "current" : ""}"><input aria-label="${esc(label(s))}を選択" type="checkbox" data-mark="${s.id}" ${marks.has(s.id) ? "checked" : ""}>${btn("session", `<b>${esc(label(s))}</b><div>${ai(s.provider)}　·　${projectLabel(s.projectId)}${type}</div><div class="line sessionStatus">${badge(s)}<time>${when(s.lastObservedAt || s.sourceUpdatedAt)}</time></div>`, "", "session", s.id)}</div>${nested}</div>`;
 }
 function list(items) {
   const heading = nav.find((n) => n[0] === view)?.[1] || project(view);
@@ -477,7 +612,7 @@ function taskList(s) {
           )
           .join(
             "",
-          )}</select><div class="${t.status === "done" ? "done" : ""}">${esc(t.title)}<small>${esc(project(t.projectId))}${s && s.projectId !== t.projectId ? " · 所属が異なります" : ""}</small></div>${!s && t.sessionId ? btn("related", esc(label(find(t.sessionId))), "", "link", t.sessionId) : ""}</div>`,
+          )}</select><div class="${t.status === "done" ? "done" : ""}">${esc(t.title)}<small>${projectLabel(t.projectId)}${s && s.projectId !== t.projectId ? " · 所属が異なります" : ""}</small></div>${!s && t.sessionId ? btn("related", esc(label(find(t.sessionId))), "", "link", t.sessionId) : ""}</div>`,
     )
     .join("")}`;
 }
@@ -690,7 +825,7 @@ function folders() {
  <p>1フォルダが1プロジェクトです。⌘ キーで複数選択できます。配下の作業は最も近い登録先に入ります。新規登録時は過去のセッションも取得します。会話本文は保存しません。</p>
  ${registered && activeProjects().length ? `<div class="line wrap"><label>取得期間 <select id="backfillDays">${[0, 7, 30, 90].map((d) => `<option value="${d}" ${d === historyDays ? "selected" : ""}>${d ? "過去" + d + "日" : "全期間"}</option>`).join("")}</select></label>${historyButton()}</div><small>収集中のプロジェクトに未取得の履歴を追加し、未取得のタイトルを補います。既存のメモや所属は変わりません。</small>` : ""}
  <p role="status" id="historyStatus">${historySummary()}</p>
- ${state.projects.map((p) => `<div class="projectrow"><div><b>${esc(p.name)}</b><small>${esc(p.path)}</small></div>${registered && !state.discoveryRoot.paused.includes(p.id) ? historyButton(p.id) : ""}${state.discoveryRoot ? btn("toggleProject", state.discoveryRoot.paused.includes(p.id) ? "収集を再開" : "収集を停止", "", "", p.id) : ""}</div>`).join("")}</section>`;
+ ${state.projects.map((p) => `<div class="projectrow"><div><b>${projectDot(p.id)}${esc(p.name)}</b><small>${esc(p.path)}</small></div>${colorPicker(p)}${registered && !state.discoveryRoot.paused.includes(p.id) ? historyButton(p.id) : ""}${state.discoveryRoot ? btn("toggleProject", state.discoveryRoot.paused.includes(p.id) ? "収集を再開" : "収集を停止", "", "", p.id) : ""}</div>`).join("")}</section>`;
 }
 function wizard() {
   const done = providers.filter((p) => health(p).ready);
@@ -756,6 +891,7 @@ function render() {
       : view === "tasks"
         ? `<article class="wide scroll"><div class="content"><h1>タスク</h1>${taskList()}</div></article>`
         : list(items) + panel(find(selected)));
+  paintDots(main);
   if (same) {
     for (const id of kept) if ($("#" + id)) $("#" + id).open = true;
     for (const [id, val] of values)
@@ -1058,6 +1194,15 @@ document.addEventListener(
         expectedRevision: Number(el.dataset.revision),
       });
     }
+    if (el.dataset.projectColor) {
+      const id = el.dataset.projectColor;
+      if (el.value === "custom") {
+        el.value = projectColors.get(id);
+        return editColor(id);
+      }
+      saveColor(id, el.value);
+      return render();
+    }
     if (el.id === "showExec") {
       showExec = el.checked;
       try {
@@ -1103,6 +1248,16 @@ document.addEventListener(
 document.addEventListener(
   "keydown",
   guard(async (e) => {
+    if (colorDialog.open) {
+      if (
+        e.key === "Enter" &&
+        (e.target === hexInput || channels.includes(e.target))
+      ) {
+        e.preventDefault();
+        $("#colorSave").click();
+      }
+      return;
+    }
     if (memoDialog.open) {
       if (e.metaKey && ["s", "Enter"].includes(e.key)) {
         e.preventDefault();

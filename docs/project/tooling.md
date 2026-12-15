@@ -23,6 +23,7 @@
 | ビルド | `npm run build` | available | macOS、Xcode Command Line Tools、Swift、iconutil、codesign が必要。`dist/` に簡易署名したアプリを出力する |
 | desktop smoke | `node scripts/offline.cjs` | available | ビルド済みアプリが必要。詳細は `desktop_e2e.md` |
 | セッション一覧 E2E | `node scripts/grouping-e2e.cjs` | available | 匿名の一時 DB で確認 |
+| プロジェクト色 E2E | `node scripts/project-colors-e2e.cjs` | available | 匿名の2プロジェクトで確認 |
 | 処理中表示 E2E | `node scripts/running-e2e.cjs` | available | 同上 |
 | 次回メモ E2E | `node scripts/checklist-e2e.cjs` | available | 同上 |
 | 静的解析 | 未設定 | not configured | package scripts に lint コマンドなし |

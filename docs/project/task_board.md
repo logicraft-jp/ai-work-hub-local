@@ -7,3 +7,5 @@
 | SETUP-001 | Done | P0 | OPS | docs | 仕様と検証手順を開発台帳に結び付ける | None | [個票](tasks/SETUP-001_workflow.md) |
 | QA-001 | Ready | P0 | DATA | collection | 収集範囲と本文除外のテスト対応を確認する | SETUP-001 | [個票](tasks/QA-001_collection.md) |
 | QA-002 | Ready | P1 | DATA | store | イベント順序と復元のテスト対応を確認する | SETUP-001 | [個票](tasks/QA-002_store.md) |
+| UI-001 | Done | P1 | UI | renderer | 一覧でプロジェクトを色分けする | None | [個票](tasks/UI-001_project_colors.md) |
+| UI-002 | Done | P1 | UI | renderer | RGB・HEX でプロジェクト色を指定する | UI-001 | [個票](tasks/UI-002_custom_colors.md) |
