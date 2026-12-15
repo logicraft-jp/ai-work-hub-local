@@ -1,0 +1,39 @@
+# デスクトップ画面試験
+
+Electron の UI、保存結果、収集結果の表示を変更するタスクでは、ビルド済みアプリで対象操作を確認する。公開 Web サーバーと mobile E2E は対象外。根拠は `README.md:3`、`README.md:42`。
+
+## 実行方法
+
+1. `tooling.md` の匿名環境変数を設定して `npm test` を実行する。
+2. `npm run build` を実行する。
+3. 変更に対応する下記の画面試験を実行する。
+4. タスクの Verification と Completion に結果と未確認範囲を記録する。
+
+| 対象 | コマンド | 主な確認 |
+| --- | --- | --- |
+| 基本操作、Hook、オフライン | `node scripts/offline.cjs` | 合成 Hook の保存と表示、ネットワークを遮断した画面操作 |
+| 処理中表示 | `node scripts/running-e2e.cjs` | 合成セッションとイベントによる状態表示 |
+| 次回メモ | `node scripts/checklist-e2e.cjs` | 複数行メモ、チェック項目、保存と表示 |
+| 初回設定・Hook 設定 | `node scripts/setup-e2e.cjs` | 一時 Codex/Claude 設定での連携操作 |
+| 未登録プロジェクト検索 | `node scripts/search-e2e.cjs` | 合成履歴による検索操作 |
+| 過去履歴取り込み | `node scripts/backfill-e2e.cjs` | 合成履歴の取り込みと表示 |
+
+各スクリプトは標準で `dist/AI Work Hub Local.app` を使う。別のビルドは `AWH_APP` に匿名のテスト用アプリのパスを指定する。根拠は `scripts/e2e.cjs:10`、`scripts/running-e2e.cjs:10`、`scripts/checklist-e2e.cjs:10`、`scripts/setup-e2e.cjs:20`。
+
+## データと設定の保護
+
+- 画面試験の DB、作業フォルダ、AI 設定には合成データを使う。標準の試験は `/private/tmp` の一時領域を作り、自動収集を停止する。根拠は `scripts/e2e.cjs:6`、`scripts/running-e2e.cjs:7`、`scripts/checklist-e2e.cjs:7`。
+- 設定変更の試験は一時設定だけを対象とする。実際の Hook 設定を fixture としてコピーしない。根拠は `scripts/setup-e2e.cjs:7`。
+- `scripts/probe-codex.cjs`、`scripts/probe-collect.cjs`、`scripts/codex-e2e.cjs` は実際の AI 実行環境との連携調査用。通常の合成データによる回帰試験とは分け、実行前に参照先、起動する AI、出力内容を確認する。`scripts/codex-e2e.cjs:15` はインストール済みアプリを参照する。
+- スクリーンショットやログに個人の作業パス、実際のタイトル、認証情報を含めない。終了後は試験アプリを閉じ、試験が出力した一時領域だけを片付ける。
+
+## 最低限の確認と完了判定
+
+- 対象画面に到達し、変更した要素が表示される。
+- 主要操作が完了し、保存後と再起動後の状態が期待どおりになる。
+- 入力拒否、空状態、確認操作のキャンセルを変更した場合はその経路も確認する。
+- 収集範囲、停止中のプロジェクト、本文除外、イベント再送と逆順に影響する変更は対応する単体テストを確認する。
+- DB 変更では旧版からの移行とバックアップ復元を検証する。根拠は `AGENTS.md:5`。
+- UI を変更した場合はスクリーンショットと実画面の見た目も確認する。外部のデザイン正本が未指定の場合は対象タスクで基準を明記する。
+
+実行できなかった画面試験を成功扱いにしない。必須の画面試験が未実施なら `QA` または `Blocked` にして、理由と残る確認をタスクに記録する。実行したコマンド、匿名データの概要、確認した操作と結果、アプリの終了を Completion に残す。

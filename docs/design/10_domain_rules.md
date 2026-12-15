@@ -1,0 +1,14 @@
+# ドメインルール
+
+| ルール | 実装・テスト根拠 |
+| --- | --- |
+| 会話本文を収集せず、明示メタデータを保存 | `README.md:40`、`test/store.test.cjs:56`、`test/collect.test.cjs:12` |
+| 登録範囲外と停止中は対象外 | `src/discovery.cjs:24` |
+| AI、namespace、フォルダ、native ID で識別 | `src/store.cjs:30` |
+| 再送・遅延イベントで新しい実行・確認状態を壊さない | `src/store.cjs:235`、`test/store.test.cjs:75` |
+| 親セッションと子セッションを混同しない | `test/store.test.cjs:139` |
+| メモと所属変更の revision・冪等性を保護 | `test/store.test.cjs:166`、`test/store.test.cjs:208` |
+| 部分的な収集失敗で既存データを消さない | `test/store.test.cjs:242` |
+| 履歴登録は範囲・親子関係を検査し、失敗時は一括 rollback | `test/import.test.cjs:97`、`test/import.test.cjs:161` |
+
+処理中は最後に観測した通知による表示。終了通知が届かないと残る場合がある（`README.md:38`）。開発タスクの状態遷移は docs/project/ の運用を参照する。

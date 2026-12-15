@@ -50,3 +50,7 @@ node scripts/checklist-e2e.cjs
 ```
 
 開発の基準ブランチは `main` です。`src/` にアプリ、`test/` に単体テスト、`scripts/` にビルドと動作確認用のスクリプトがあります。
+
+### Codex で開発タスクを進める
+
+[開発タスク台帳](docs/project/task_board.md) を確認し、Codex に「次の Ready タスクを1件実行して」と依頼します。[運用手順](docs/project/README.md) にタスクの追加方法と完了条件があります。
