@@ -13,3 +13,7 @@ Web HTTP API は対象外。renderer と main の契約は Electron IPC。
 UI-003 では sessions に statusRevision（状態変更または手動で未読に戻した回数）と unread（真偽値）を返す。markRead({id, statusRevision}) は表示した回数まで既読にする。新しい変更を消さず、不正入力は操作エラーとする。成功時は更新後の状態を再取得する。
 
 UI-005 の markUnread({id}) は既読の対象だけ未読に戻し、{revision} を返す。既に未読なら同じ値を返す。不正な ID は操作エラー。画面は成功後に状態を再取得する。
+
+## DATA-001
+
+unlinkProject({id}) は登録 ID を検証し、メイン側の確認後に DB 操作 unlinkProject({id}) を実行する。成功時 {unlinked:true}、取消時 {unlinked:false}、不明 ID は PROJECT_NOT_FOUND。パス指定での削除は受け付けない。

@@ -171,3 +171,13 @@ test("project discovery forwards safe relationship metadata when registering his
   assert(!JSON.stringify(calls).includes("PRIVATE BODY"));
   assert(!JSON.stringify(calls).includes("NEVER"));
 });
+test("registering a Git parent skips a previously unlinked subtree", async (t) => {
+  const f = fixture(t);
+  const child = f.db.action("folder", { path: f.child });
+  f.db.action("unlinkProject", { id: child.id });
+  const result = await f.service.search(all);
+  const parent = result.rows.find((r) => r.path === f.work);
+  f.service.register({ ids: [parent.id], includeHistory: true });
+  assert.equal(f.db.snapshot().sessions.length, 2);
+  assert(!f.db.snapshot().sessions.some((s) => s.folder === f.child));
+});

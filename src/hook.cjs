@@ -28,7 +28,31 @@ async function receive() {
     try {
       source.exec("PRAGMA busy_timeout=3000");
       const projects = source.prepare("SELECT id,path FROM projects").all();
-      if (!discovery.includesFolder(discoveryRoot, input?.cwd, projects)) {
+      const excludedPaths =
+        source.prepare("PRAGMA user_version").get().user_version >= 8
+          ? source
+              .prepare("SELECT path_hash FROM excluded_paths")
+              .all()
+              .map((row) => row.path_hash)
+          : [];
+      if (
+        excludedPaths.length &&
+        typeof input?.cwd === "string" &&
+        require("./store.cjs").pathExcluded(
+          require("node:path").resolve(input.cwd),
+          projects,
+          excludedPaths,
+        )
+      )
+        return;
+      if (
+        !discovery.includesFolder(
+          discoveryRoot,
+          input?.cwd,
+          projects,
+          excludedPaths,
+        )
+      ) {
         if (input?.hook_event_name === "SessionStart") {
           const message = await require("./invite.cjs").invite(
             dir,

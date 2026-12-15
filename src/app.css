@@ -584,6 +584,9 @@ output.error {
   min-width: 0;
   flex: 1;
 }
+.projectrow .danger {
+  color: #b32626;
+}
 .projectrow button {
   font-size: 12px;
 }

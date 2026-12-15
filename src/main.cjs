@@ -117,7 +117,12 @@ if (!app.requestSingleInstanceLock()) {
           const input = { provider: t.provider, path: t.path };
           try {
             if (
-              !discovery.includesFolder(root, t.path, snapshot.projects) ||
+              !discovery.includesFolder(
+                root,
+                t.path,
+                snapshot.projects,
+                snapshot.excludedPaths,
+              ) ||
               fs.realpathSync(t.path) !== t.path
             )
               continue;
@@ -328,6 +333,31 @@ if (!app.requestSingleInstanceLock()) {
           });
           return result.response === 1;
         });
+      }
+      case "unlinkProject": {
+        const project = db.snapshot().projects.find((p) => p.id === a.id);
+        if (!project) throw Error("PROJECT_NOT_FOUND");
+        const choice = await dialog.showMessageBox(win, {
+          type: "warning",
+          buttons: ["キャンセル", "連携解除"],
+          defaultId: 0,
+          cancelId: 0,
+          message: `「${project.name}」の連携を解除しますか？`,
+          detail: [
+            project.path,
+            "このフォルダから収集したセッション（移動済みのものを含む）、メモ、関連タスク、履歴をアプリのデータベースから削除します。この操作は取り消せません。",
+            "他のプロジェクトから移したセッションは元の所属に戻ります。",
+            "プロジェクトフォルダ内のファイルや AI 側の履歴、既存のバックアップは変更しません。",
+          ].join("\n\n"),
+        });
+        if (choice.response !== 1) return { unlinked: false };
+        const result = db.action("unlinkProject", { id: project.id });
+        generation++;
+        cancelHistory();
+        projectFinder.cancel();
+        void diagnostics.run();
+        changed();
+        return result;
       }
       case "toggleProject": {
         const lock = path.join(dir, ".skill-settings.lock");

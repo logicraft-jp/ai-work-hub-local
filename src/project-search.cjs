@@ -97,7 +97,8 @@ function projectSearch(
       providers.map((p) => read(p, { signal })),
     );
     signal.throwIfAborted();
-    const known = db.snapshot().projects.map((p) => p.path);
+    const { projects, excludedPaths = [] } = db.snapshot();
+    const known = projects.map((p) => p.path);
     const ignored = hidden.load(),
       byPath = new Map(),
       locations = new Map(),
@@ -127,6 +128,15 @@ function projectSearch(
         }
         const { real, root } = loc;
         if (known.some((k) => within(real, k) || within(root, k))) continue;
+        // Registering a repository must not silently import an unlinked subtree.
+        if (
+          require("./store.cjs").pathExcluded(
+            real,
+            [{ path: root }],
+            excludedPaths,
+          )
+        )
+          continue;
         if (!includeTemp && temporary.some((k) => within(real, k))) {
           temporaryCount++;
           continue;

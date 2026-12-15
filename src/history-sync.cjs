@@ -11,10 +11,11 @@ function checkCancelled(signal) {
 function selectedProjects(dir, db, ids) {
   const config = discovery.rootFor(dir);
   if (config?.mode !== "registered") throw Error("HISTORY_SCOPE_DISABLED");
-  const projects = db.snapshot().projects;
+  const { projects, excludedPaths } = db.snapshot();
   return {
     config,
     projects,
+    excludedPaths,
     selected: new Set(ids ?? projects.map((p) => p.id)),
   };
 }
@@ -89,7 +90,12 @@ async function syncHistory(dir, db, options = {}) {
       if (!locations.has(row.path)) {
         let location = null;
         if (
-          discovery.includesFolder(current.config, row.path, current.projects)
+          discovery.includesFolder(
+            current.config,
+            row.path,
+            current.projects,
+            current.excludedPaths,
+          )
         ) {
           const real = fs.realpathSync(row.path),
             owner = current.projects

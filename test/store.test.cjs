@@ -39,7 +39,7 @@ function fixture(t) {
 }
 test("empty SQLite migration, permissions, reopen and offline note persistence", (t) => {
   const f = fixture(t);
-  assert.equal(f.store.snapshot().schemaVersion, 7);
+  assert.equal(f.store.snapshot().schemaVersion, 8);
   assert.equal(fs.statSync(f.store.filename).mode & 0o777, 0o600);
   f.hook("SessionStart");
   let s = f.store.snapshot().sessions[0];
@@ -526,7 +526,7 @@ test("v1 migration creates pre-update backup and retains rows", (t) => {
   const id = f.store.snapshot().sessions[0].id;
   const db = new DatabaseSync(f.store.filename);
   db.exec(
-    "ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity; ALTER TABLE sessions DROP COLUMN source_project_id; DROP TABLE pending_next; DROP TABLE completed_next; ALTER TABLE sessions DROP COLUMN source_updated_at; ALTER TABLE sessions DROP COLUMN archived; PRAGMA user_version=1;",
+    "DROP TABLE excluded_paths; ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity; ALTER TABLE sessions DROP COLUMN source_project_id; DROP TABLE pending_next; DROP TABLE completed_next; ALTER TABLE sessions DROP COLUMN source_updated_at; ALTER TABLE sessions DROP COLUMN archived; PRAGMA user_version=1;",
   );
   db.close();
   f.restart();
@@ -537,7 +537,7 @@ test("v1 migration creates pre-update backup and retains rows", (t) => {
   f.store.action("renameSession", { id, displayName: "変更後" });
   f.store.action("restore", { path: path.join(folder, saved) });
   assert.equal(f.store.snapshot().sessions[0].displayName, null);
-  assert.equal(f.store.snapshot().schemaVersion, 7);
+  assert.equal(f.store.snapshot().schemaVersion, 8);
   assert.equal(f.store.snapshot().sessions[0].id, id);
   assert(
     fs
@@ -753,7 +753,7 @@ test("v6 migration and backup restoration start existing sessions read and retai
   const original = f.store.snapshot().sessions[0];
   const raw = new DatabaseSync(f.store.filename);
   raw.exec(
-    "ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; PRAGMA user_version=6",
+    "DROP TABLE excluded_paths; ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; PRAGMA user_version=6",
   );
   raw.close();
   f.restart();

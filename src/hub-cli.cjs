@@ -36,9 +36,17 @@ async function run(args, options = {}) {
   const context = options.context || require("./setup.cjs").context;
   try {
     const snapshot = db.snapshot();
-    const project = snapshot.projects
-      .filter((p) => contains(p.path, cwd))
-      .sort((a, b) => b.path.length - a.path.length)[0];
+    const excluded = (snap) =>
+      require("./store.cjs").pathExcluded(
+        cwd,
+        snap.projects,
+        snap.excludedPaths,
+      );
+    const project = excluded(snapshot)
+      ? undefined
+      : snapshot.projects
+          .filter((p) => contains(p.path, cwd))
+          .sort((a, b) => b.path.length - a.path.length)[0];
     const projects = [
       { id: project?.id || "current", path: cwd, name: path.basename(cwd) },
     ];
@@ -87,10 +95,15 @@ async function run(args, options = {}) {
         !contains(location.root, cwd)
       )
         fail("INVALID_FOLDER");
-      const latest = db.snapshot().projects;
-      if (latest.some((p) => contains(p.path, cwd)))
+      const latest = db.snapshot();
+      if (
+        !excluded(latest) &&
+        latest.projects.some((p) => contains(p.path, cwd))
+      )
         return { ok: true, action: command, changed: false, registered: true };
-      const [added] = db.action("folders", { paths: [location.root] });
+      const [added] = db.action("folders", {
+        paths: [excluded(latest) ? cwd : location.root],
+      });
       let history;
       try {
         history = await require("./history-sync.cjs").syncHistory(dir, db, {

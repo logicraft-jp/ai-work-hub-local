@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID, createHash } = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
-const VERSION = 7;
+const VERSION = 8;
 const fail = (code) => {
   const error = new Error(code);
   error.code = code;
@@ -23,6 +23,22 @@ const stamp = (value) =>
     : null;
 const hash = (value) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
+// A more specific registration owns its scope. Only hashes are retained.
+function pathExcluded(folder, projects, excludedPaths) {
+  if (!excludedPaths.length) return false;
+  const owner = [...projects]
+    .sort((a, b) => b.path.length - a.path.length)
+    .find((p) => folder === p.path || folder.startsWith(p.path + path.sep));
+  const excluded = new Set(excludedPaths);
+  let current = folder;
+  while (true) {
+    if (owner && current === owner.path) return false;
+    if (excluded.has(hash(current))) return true;
+    const parent = path.dirname(current);
+    if (parent === current) return false;
+    current = parent;
+  }
+}
 const completedSchema = `CREATE TABLE completed_next(id TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES sessions(id),text TEXT NOT NULL,completed_at TEXT NOT NULL); CREATE INDEX completed_next_session ON completed_next(session_id);`;
 const pendingSchema = `CREATE TABLE pending_next(id TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES sessions(id),text TEXT NOT NULL,position INTEGER NOT NULL); CREATE INDEX pending_next_session ON pending_next(session_id,position);`;
 const schema = `
@@ -100,9 +116,13 @@ function openStore(directory) {
           UPDATE sessions SET parent_native_id=substr(native_id,1,instr(native_id,'/')-1)
             WHERE namespace='claude-subagent' AND instr(native_id,'/')>1;
           PRAGMA user_version=6;`);
-        db.exec(`ALTER TABLE sessions ADD COLUMN status_revision INTEGER NOT NULL DEFAULT 0;
+        if (version < 7)
+          db.exec(`ALTER TABLE sessions ADD COLUMN status_revision INTEGER NOT NULL DEFAULT 0;
           ALTER TABLE sessions ADD COLUMN read_status_revision INTEGER NOT NULL DEFAULT 0;
           PRAGMA user_version=7;`);
+        db.exec(
+          "CREATE TABLE excluded_paths(path_hash TEXT PRIMARY KEY); PRAGMA user_version=8;",
+        );
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");
@@ -178,9 +198,12 @@ function openStore(directory) {
     } catch {
       fail("FOLDER_UNAVAILABLE");
     }
-    const project = all(
-      "SELECT * FROM projects ORDER BY length(path) DESC",
-    ).find((p) => real === p.path || real.startsWith(p.path + path.sep));
+    const projects = all("SELECT * FROM projects ORDER BY length(path) DESC");
+    if (pathExcluded(real, projects, excludedPaths()))
+      fail("OUTSIDE_SELECTED_FOLDERS");
+    const project = projects.find(
+      (p) => real === p.path || real.startsWith(p.path + path.sep),
+    );
     if (!project) fail("OUTSIDE_SELECTED_FOLDERS");
     return { real, project };
   }
@@ -248,6 +271,9 @@ function openStore(directory) {
       s.id,
     );
   }
+  function excludedPaths() {
+    return all("SELECT path_hash FROM excluded_paths").map((r) => r.path_hash);
+  }
   function snapshot() {
     const pending = new Map();
     for (const item of all(
@@ -258,6 +284,7 @@ function openStore(directory) {
     }
     return {
       projects: all("SELECT * FROM projects ORDER BY name"),
+      excludedPaths: excludedPaths(),
       sessions: all(
         `SELECT s.*,p.id AS parent_session_id FROM sessions s
          LEFT JOIN sessions p ON p.source_project_id=s.source_project_id AND p.provider=s.provider
@@ -448,6 +475,8 @@ function openStore(directory) {
     }
     oid ||= hash(safe);
     return tx(() => {
+      if (folderFor(raw.cwd).project.id !== project.id)
+        fail("OUTSIDE_SELECTED_FOLDERS");
       if (get("SELECT id FROM observations WHERE id=?", oid))
         return { status: "duplicate", observationId: oid };
       const s = id
@@ -592,7 +621,7 @@ function openStore(directory) {
         if (
           probe.prepare("PRAGMA integrity_check").get().integrity_check !==
             "ok" ||
-          ![1, 2, 3, 4, 5, 6, VERSION].includes(
+          ![1, 2, 3, 4, 5, 6, 7, VERSION].includes(
             probe.prepare("PRAGMA user_version").get().user_version,
           )
         )
@@ -611,6 +640,8 @@ function openStore(directory) {
           "mutations",
         ])
           probe.prepare(`SELECT * FROM ${table} LIMIT 0`).all();
+        if (probe.prepare("PRAGMA user_version").get().user_version >= 8)
+          probe.prepare("SELECT path_hash FROM excluded_paths LIMIT 0").all();
         if (probe.prepare("PRAGMA user_version").get().user_version >= 7)
           probe
             .prepare(
@@ -689,7 +720,102 @@ function openStore(directory) {
       return result;
     });
   }
+  function unlinkProject(a) {
+    if (typeof a.id !== "string" || !a.id || a.id.length > 200)
+      fail("PROJECT_NOT_FOUND");
+    const project = get("SELECT * FROM projects WHERE id=?", a.id);
+    if (!project) fail("PROJECT_NOT_FOUND");
+    const projects = all("SELECT * FROM projects ORDER BY length(path) DESC");
+    const owned = (folder) =>
+      projects.find(
+        (p) => folder === p.path || folder.startsWith(p.path + path.sep),
+      )?.id === project.id;
+    const sessions = all(
+      "SELECT id FROM sessions WHERE source_project_id=?",
+      project.id,
+    );
+    const ids = new Set(sessions.map((s) => s.id));
+    const taskIds = all("SELECT id,project_id,session_id FROM tasks")
+      .filter((t) => t.project_id === project.id || ids.has(t.session_id))
+      .map((t) => t.id);
+    const references = new Set([project.id, ...ids, ...taskIds]);
+    for (const item of all(
+      `SELECT id FROM pending_next WHERE session_id IN (SELECT id FROM sessions WHERE source_project_id=?)
+       UNION ALL SELECT id FROM completed_next WHERE session_id IN (SELECT id FROM sessions WHERE source_project_id=?)`,
+      project.id,
+      project.id,
+    ))
+      references.add(item.id);
+    const relates = (value) =>
+      typeof value === "string"
+        ? references.has(value) || owned(value)
+        : value &&
+          typeof value === "object" &&
+          Object.values(value).some(relates);
+    for (const row of all("SELECT * FROM moves"))
+      if (
+        relates(JSON.parse(row.before_json)) ||
+        relates(JSON.parse(row.after_json))
+      ) {
+        references.add(row.id);
+        run("DELETE FROM moves WHERE id=?", row.id);
+      }
+    for (const row of all("SELECT id,result_json FROM mutations"))
+      if (relates(JSON.parse(row.result_json)))
+        run("DELETE FROM mutations WHERE id=?", row.id);
+    // Keep deletion sets in temporary tables so each child table is scanned once.
+    run(
+      "CREATE TEMP TABLE unlink_sessions AS SELECT id FROM sessions WHERE source_project_id=?",
+      project.id,
+    );
+    db.exec("CREATE UNIQUE INDEX unlink_sessions_id ON unlink_sessions(id)");
+    run(
+      `CREATE TEMP TABLE unlink_observations AS SELECT o.id FROM observations o
+      WHERE o.session_id IN (SELECT id FROM unlink_sessions) OR
+      (SELECT p.id FROM projects p WHERE o.folder=p.path OR substr(o.folder,1,length(p.path)+1)=p.path||'/' ORDER BY length(p.path) DESC LIMIT 1)=?`,
+      project.id,
+    );
+    db.exec(
+      "CREATE UNIQUE INDEX unlink_observations_id ON unlink_observations(id)",
+    );
+    run(
+      "DELETE FROM tasks WHERE project_id=? OR session_id IN (SELECT id FROM unlink_sessions)",
+      project.id,
+    );
+    run(
+      "DELETE FROM results WHERE observation_id IN (SELECT id FROM unlink_observations)",
+    );
+    for (const table of [
+      "results",
+      "reviews",
+      "runs",
+      "note_versions",
+      "pending_next",
+      "completed_next",
+    ])
+      run(
+        `DELETE FROM ${table} WHERE session_id IN (SELECT id FROM unlink_sessions)`,
+      );
+    run(
+      "DELETE FROM observations WHERE id IN (SELECT id FROM unlink_observations)",
+    );
+    run(
+      "UPDATE sessions SET project_id=source_project_id,assignment_mode='auto',assignment_revision=assignment_revision+1 WHERE project_id=? AND source_project_id<>?",
+      project.id,
+      project.id,
+    );
+    run("DELETE FROM sessions WHERE id IN (SELECT id FROM unlink_sessions)");
+    run(
+      `DELETE FROM connections WHERE
+      (SELECT p.id FROM projects p WHERE connections.folder=p.path OR substr(connections.folder,1,length(p.path)+1)=p.path||'/' ORDER BY length(p.path) DESC LIMIT 1)=?`,
+      project.id,
+    );
+    run("INSERT OR IGNORE INTO excluded_paths VALUES(?)", hash(project.path));
+    run("DELETE FROM projects WHERE id=?", project.id);
+    return { unlinked: true };
+  }
   function mutate(op, a) {
+    if (op === "unlinkProject") return unlinkProject(a);
     const metadataOnly = op === "refreshMetadata";
     if (op === "importProjects" || op === "backfill" || metadataOnly) {
       const backfill = op !== "importProjects";
@@ -745,6 +871,7 @@ function openStore(directory) {
           (p) => !backfill || !groups.some((g) => g.id === p.id),
         ),
       ].sort((x, y) => y.path.length - x.path.length);
+      const exclusions = excludedPaths();
       const rows = [],
         identities = new Map();
       for (const group of groups) {
@@ -770,7 +897,10 @@ function openStore(directory) {
           )
             fail("INVALID_IMPORT_ITEM");
           const folder = canonical(item.path);
-          if (destinations.find((p) => contains(p.path, folder)) !== group)
+          if (
+            pathExcluded(folder, destinations, exclusions) ||
+            destinations.find((p) => contains(p.path, folder)) !== group
+          )
             fail("IMPORT_OUTSIDE_PROJECT");
           let updatedAt = null;
           if (item.updatedAt !== undefined && item.updatedAt !== null) {
@@ -903,6 +1033,7 @@ function openStore(directory) {
     if (op === "folder") {
       const real = fs.realpathSync(text(a.path, 4096));
       if (!fs.statSync(real).isDirectory()) fail("NOT_DIRECTORY");
+      run("DELETE FROM excluded_paths WHERE path_hash=?", hash(real));
       const existing = get("SELECT * FROM projects WHERE path=?", real);
       if (existing) return existing;
       const id = randomUUID(),
@@ -1319,4 +1450,4 @@ function openStore(directory) {
     filename,
   };
 }
-module.exports = { openStore };
+module.exports = { openStore, pathExcluded };

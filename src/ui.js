@@ -841,7 +841,7 @@ function folders() {
  <p>1フォルダが1プロジェクトです。⌘ キーで複数選択できます。配下の作業は最も近い登録先に入ります。新規登録時は過去のセッションも取得します。会話本文は保存しません。</p>
  ${registered && activeProjects().length ? `<div class="line wrap"><label>取得期間 <select id="backfillDays">${[0, 7, 30, 90].map((d) => `<option value="${d}" ${d === historyDays ? "selected" : ""}>${d ? "過去" + d + "日" : "全期間"}</option>`).join("")}</select></label>${historyButton()}</div><small>収集中のプロジェクトに未取得の履歴を追加し、未取得のタイトルを補います。既存のメモや所属は変わりません。</small>` : ""}
  <p role="status" id="historyStatus">${historySummary()}</p>
- ${state.projects.map((p) => `<div class="projectrow"><div><b>${projectDot(p.id)}${esc(p.name)}</b><small>${esc(p.path)}</small></div>${colorPicker(p)}${registered && !state.discoveryRoot.paused.includes(p.id) ? historyButton(p.id) : ""}${state.discoveryRoot ? btn("toggleProject", state.discoveryRoot.paused.includes(p.id) ? "収集を再開" : "収集を停止", "", "", p.id) : ""}</div>`).join("")}</section>`;
+ ${state.projects.map((p) => `<div class="projectrow"><div><b>${projectDot(p.id)}${esc(p.name)}</b><small>${esc(p.path)}</small></div>${colorPicker(p)}${registered && !state.discoveryRoot.paused.includes(p.id) ? historyButton(p.id) : ""}${state.discoveryRoot ? btn("toggleProject", state.discoveryRoot.paused.includes(p.id) ? "収集を再開" : "収集を停止", "", "", p.id) : ""}${btn("unlinkProject", "連携解除", "", "danger", p.id)}</div>`).join("")}</section>`;
 }
 function wizard() {
   const done = providers.filter((p) => health(p).ready);
@@ -921,7 +921,15 @@ function render() {
   document.querySelectorAll(".scroll").forEach((x, i) => {
     if (same || i === 0) x.scrollTop = sc[i] || 0;
   });
-  const target = old && document.getElementById(old);
+  const target = old
+    ? document.getElementById(old)
+    : focus.matches(
+          'button[data-action="unlinkProject"], .folders button[data-action="folder"]',
+        )
+      ? $(
+          `.folders button[data-action="${focus.dataset.action}"][data-id="${CSS.escape(focus.dataset.id)}"]`,
+        )
+      : null;
   if (target && (same || old === "query")) {
     target.focus({ preventScroll: true });
     if (pos != null) target.setSelectionRange(pos, end);
@@ -1211,6 +1219,26 @@ document.addEventListener(
       case "backfill":
         await call(action, { id: id || null, days: historyDays });
         break;
+      case "unlinkProject": {
+        const result = await call(action, { id });
+        if (!result.unlinked) {
+          $(
+            `[data-action="unlinkProject"][data-id="${CSS.escape(id)}"]`,
+          )?.focus();
+          return;
+        }
+        reports = [];
+        undo = null;
+        projectColors.delete(id);
+        try {
+          localStorage.removeItem(colorKey(id));
+        } catch {}
+        await refresh();
+        for (const items of [drafts, marks, expandedChildren])
+          for (const key of items.keys()) if (!find(key)) items.delete(key);
+        $('.folders [data-action="folder"]')?.focus();
+        return message("連携を解除し、アプリ内のデータを削除しました");
+      }
       case "toggleProject":
         await call(action, { id });
         break;

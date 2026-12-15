@@ -21,7 +21,7 @@ function save(dir, config) {
   fs.writeFileSync(tmp, JSON.stringify(config), { mode: 0o600, flag: "wx" });
   fs.renameSync(tmp, file);
 }
-function includesFolder(config, cwd, projects) {
+function includesFolder(config, cwd, projects, excludedPaths = []) {
   try {
     if (
       config?.mode !== "registered" ||
@@ -38,6 +38,7 @@ function includesFolder(config, cwd, projects) {
     const project = match(real);
     return (
       !!project &&
+      !require("./store.cjs").pathExcluded(real, projects, excludedPaths) &&
       match(path.resolve(cwd))?.id === project.id &&
       !config.paused.includes(project.id) &&
       fs.realpathSync(project.path) === project.path

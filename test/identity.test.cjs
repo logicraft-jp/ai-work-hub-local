@@ -262,11 +262,11 @@ test("v5 migration, backup and restore preserve Claude parent links and independ
   }
   const raw = new (require("node:sqlite").DatabaseSync)(f.db.filename);
   raw.exec(
-    "ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; PRAGMA user_version=5",
+    "DROP TABLE excluded_paths; ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; PRAGMA user_version=5",
   );
   raw.close();
   const after = f.db.snapshot();
-  assert.equal(after.schemaVersion, 7);
+  assert.equal(after.schemaVersion, 8);
   assert.deepEqual(after, before);
   assert.equal(
     after.sessions.find((s) => s.kind === "subagent").parentSessionId,

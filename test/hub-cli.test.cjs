@@ -247,3 +247,50 @@ test("CLI errors are a single sanitized JSON response in a separate process", (t
   assert.deepEqual(JSON.parse(output), { ok: false, error: "INVALID_COMMAND" });
   assert.equal(output.trim().split("\n").length, 1);
 });
+test("unlinked subtree stays outside parent for CLI, history and Hook until explicitly registered", async (t) => {
+  const f = fixture(t);
+  f.db.action("folder", { path: f.cwd });
+  const child = f.db.action("folder", { path: f.sub });
+  f.db.action("unlinkProject", { id: child.id });
+  const options = {
+    dir: f.dir,
+    cwd: f.sub,
+    context: () => ({}),
+    diagnose: async () => ({ status: "ready" }),
+    read: async (provider) =>
+      provider === "codex"
+        ? [
+            { id: "parent", path: f.cwd },
+            { id: "removed", path: f.sub },
+          ]
+        : [],
+  };
+  assert.equal((await run(["status"], options)).registered, false);
+  const summary = await require("../src/history-sync.cjs").syncHistory(
+    f.dir,
+    f.db,
+    { read: options.read },
+  );
+  assert.equal(summary.imported, 1);
+  assert.equal(f.db.snapshot().sessions[0].nativeId, "parent");
+  assert.equal(
+    execFileSync(
+      process.execPath,
+      [require.resolve("../src/hook.cjs"), "codex", "--registered"],
+      {
+        env: { ...process.env, AWH_LOCAL_DIR: f.dir },
+        input: JSON.stringify({
+          cwd: f.sub,
+          hook_event_name: "SessionStart",
+          session_id: "late",
+        }),
+        encoding: "utf8",
+      },
+    ),
+    "",
+  );
+  assert.equal(f.db.snapshot().sessions.length, 1);
+  assert.equal((await run(["register"], options)).changed, true);
+  assert.equal((await run(["status"], options)).project.path, f.sub);
+  assert.equal(f.db.snapshot().sessions.length, 2);
+});
