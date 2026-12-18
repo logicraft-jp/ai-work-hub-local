@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID, createHash } = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
-const VERSION = 8;
+const VERSION = 9;
 const fail = (code) => {
   const error = new Error(code);
   error.code = code;
@@ -120,9 +120,17 @@ function openStore(directory) {
           db.exec(`ALTER TABLE sessions ADD COLUMN status_revision INTEGER NOT NULL DEFAULT 0;
           ALTER TABLE sessions ADD COLUMN read_status_revision INTEGER NOT NULL DEFAULT 0;
           PRAGMA user_version=7;`);
-        db.exec(
-          "CREATE TABLE excluded_paths(path_hash TEXT PRIMARY KEY); PRAGMA user_version=8;",
-        );
+        if (version < 8)
+          db.exec(
+            "CREATE TABLE excluded_paths(path_hash TEXT PRIMARY KEY); PRAGMA user_version=8;",
+          );
+        if (version < 9) {
+          db.exec(
+            "ALTER TABLE tasks ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;",
+          );
+          db.exec("UPDATE tasks SET sort_order=-rowid;");
+          db.exec("PRAGMA user_version=9;");
+        }
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");
@@ -322,7 +330,7 @@ function openStore(directory) {
         "SELECT id,session_id AS sessionId,text,completed_at AS completedAt FROM completed_next ORDER BY completed_at DESC,rowid DESC",
       ),
       tasks: all(
-        "SELECT id,title,status,project_id AS projectId,session_id AS sessionId,revision FROM tasks ORDER BY rowid DESC",
+        "SELECT id,title,status,project_id AS projectId,session_id AS sessionId,revision FROM tasks ORDER BY sort_order,rowid DESC",
       ),
       connections: all(
         "SELECT provider,folder AS path,last_success_at AS lastSuccessAt,last_hook_at AS lastHookAt,error FROM connections",
@@ -621,7 +629,7 @@ function openStore(directory) {
         if (
           probe.prepare("PRAGMA integrity_check").get().integrity_check !==
             "ok" ||
-          ![1, 2, 3, 4, 5, 6, 7, VERSION].includes(
+          ![1, 2, 3, 4, 5, 6, 7, 8, VERSION].includes(
             probe.prepare("PRAGMA user_version").get().user_version,
           )
         )
@@ -640,6 +648,8 @@ function openStore(directory) {
           "mutations",
         ])
           probe.prepare(`SELECT * FROM ${table} LIMIT 0`).all();
+        if (probe.prepare("PRAGMA user_version").get().user_version >= 9)
+          probe.prepare("SELECT sort_order FROM tasks LIMIT 0").all();
         if (probe.prepare("PRAGMA user_version").get().user_version >= 8)
           probe.prepare("SELECT path_hash FROM excluded_paths LIMIT 0").all();
         if (probe.prepare("PRAGMA user_version").get().user_version >= 7)
@@ -1381,6 +1391,41 @@ function openStore(directory) {
       run("UPDATE moves SET undone=1 WHERE id=?", a.operationId);
       return { ok: true };
     }
+    if (op === "reorderTasks") {
+      if (a.sessionId !== null) session(a.sessionId);
+      const current = all(
+        "SELECT id,sort_order FROM tasks WHERE ? IS NULL OR session_id=? ORDER BY sort_order,rowid DESC",
+        a.sessionId,
+        a.sessionId,
+      );
+      if (
+        !Array.isArray(a.expectedIds) ||
+        !Array.isArray(a.ids) ||
+        a.expectedIds.length !== current.length ||
+        a.ids.length !== current.length
+      )
+        fail("TASK_ORDER_CONFLICT");
+      const requested = new Set(a.ids);
+      if (
+        current.some(
+          (t, i) => t.id !== a.expectedIds[i] || !requested.has(t.id),
+        )
+      )
+        fail("TASK_ORDER_CONFLICT");
+      // Reuse the visible slots so other sessions keep their positions.
+      const update = db.prepare("UPDATE tasks SET sort_order=? WHERE id=?");
+      current.forEach((task, i) => {
+        if (task.id !== a.ids[i]) update.run(task.sort_order, a.ids[i]);
+      });
+      return { ok: true };
+    }
+    if (op === "deleteTask") {
+      const old = get("SELECT * FROM tasks WHERE id=?", a.id);
+      if (!old) fail("TASK_NOT_FOUND");
+      if (old.revision !== a.expectedRevision) fail("TASK_CONFLICT");
+      run("DELETE FROM tasks WHERE id=?", old.id);
+      return { id: old.id };
+    }
     if (op === "task") {
       const old = a.id ? get("SELECT * FROM tasks WHERE id=?", a.id) : null;
       if (a.id && !old) fail("TASK_NOT_FOUND");
@@ -1396,14 +1441,20 @@ function openStore(directory) {
       if (!title.trim() || !["todo", "doing", "done"].includes(status))
         fail("INVALID_TASK");
       if (sessionId) session(sessionId);
+      const sortOrder =
+        status === "done" && old?.status !== "done"
+          ? (get("SELECT MAX(sort_order) AS n FROM tasks").n ?? 0) + 1
+          : (old?.sort_order ??
+            (get("SELECT MIN(sort_order) AS n FROM tasks").n ?? 0) - 1);
       run(
-        "INSERT INTO tasks VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,status=excluded.status,project_id=excluded.project_id,session_id=excluded.session_id,revision=excluded.revision",
+        "INSERT INTO tasks(id,title,status,project_id,session_id,revision,sort_order) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,status=excluded.status,project_id=excluded.project_id,session_id=excluded.session_id,revision=excluded.revision,sort_order=excluded.sort_order",
         id,
         title,
         status,
         projectId,
         sessionId,
         revision,
+        sortOrder,
       );
       return { id, revision };
     }

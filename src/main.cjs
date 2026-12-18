@@ -481,6 +481,8 @@ if (!app.requestSingleInstanceLock()) {
       case "reopenNext":
       case "note":
       case "task":
+      case "deleteTask":
+      case "reorderTasks":
       case "move":
       case "renameSession":
       case "markRead":

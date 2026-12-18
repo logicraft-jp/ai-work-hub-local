@@ -112,6 +112,35 @@
         ><button data-action="confirmMemo"></button>
       </div>
     </dialog>
+    <dialog id="taskEditDialog" aria-labelledby="taskEditTitle">
+      <h2 id="taskEditTitle">タスクを編集</h2>
+      <textarea
+        id="taskEditText"
+        aria-label="タスク名"
+        maxlength="1000"
+        autofocus
+        aria-describedby="taskEditHelp taskEditError"
+      ></textarea>
+      <small id="taskEditHelp">Enter で改行、⌘+Enter で保存</small>
+      <div id="taskEditError" role="alert"></div>
+      <div class="line end">
+        <button data-action="cancelEditTask">キャンセル</button>
+        <button data-action="saveTask" class="primary">保存</button>
+      </div>
+    </dialog>
+    <dialog
+      id="taskDeleteDialog"
+      aria-labelledby="taskDeleteTitle"
+      aria-describedby="taskPreview"
+    >
+      <h2 id="taskDeleteTitle">タスクを削除しますか？</h2>
+      <p id="taskPreview"></p>
+      <small>この操作は取り消せません。</small>
+      <div class="line end">
+        <button data-action="cancelDeleteTask" autofocus>キャンセル</button>
+        <button data-action="confirmDeleteTask" class="danger">削除</button>
+      </div>
+    </dialog>
     <dialog id="completed" aria-labelledby="completedTitle">
       <div class="line">
         <h2 id="completedTitle">完了した次回メモ</h2>

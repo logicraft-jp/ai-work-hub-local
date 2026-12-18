@@ -349,6 +349,61 @@ textarea {
 ::placeholder {
   color: #80889b;
 }
+#newTask {
+  height: auto;
+  min-height: 60px;
+  margin: 0;
+}
+@media (max-width: 759px) {
+  .task {
+    display: grid;
+    grid-template-columns: auto 1fr auto auto;
+  }
+  .task > div,
+  .task .link {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .task .link {
+    grid-row: 2;
+    max-width: 100%;
+    justify-self: start;
+  }
+  .task select {
+    justify-self: start;
+  }
+}
+.taskGrip {
+  flex: none;
+  cursor: grab;
+  touch-action: none;
+  border: 0;
+  padding: 8px 4px;
+  background: transparent;
+}
+.taskGrip img {
+  pointer-events: none;
+}
+.taskGrip:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+.task.dragging {
+  background: #eef1fa;
+}
+.dragging .taskGrip {
+  cursor: grabbing;
+}
+.task.dropBefore {
+  box-shadow: inset 0 3px var(--accent);
+}
+.task.dropAfter {
+  box-shadow: inset 0 -3px var(--accent);
+}
+.taskTitle {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .task {
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
@@ -584,6 +639,7 @@ output.error {
   min-width: 0;
   flex: 1;
 }
+.task .danger,
 .projectrow .danger {
   color: #b32626;
 }
@@ -896,6 +952,8 @@ form .memoItem {
   min-width: 0;
 }
 #colorDialog,
+#taskEditDialog,
+#taskDeleteDialog,
 #memoDialog,
 #completed {
   width: min(580px, 92vw);
@@ -912,6 +970,8 @@ form .memoItem {
   flex-direction: column;
 }
 #colorDialog::backdrop,
+#taskEditDialog::backdrop,
+#taskDeleteDialog::backdrop,
 #memoDialog::backdrop,
 #completed::backdrop {
   background: #16214457;
@@ -955,6 +1015,8 @@ form .memoItem {
   font-size: 12px;
 }
 #colorDialog h2,
+#taskEditDialog h2,
+#taskDeleteDialog h2,
 #memoDialog h2 {
   margin: 0;
   font-size: 18px;
@@ -970,11 +1032,13 @@ form .memoItem {
 #memoDialog [hidden] {
   display: none;
 }
+#taskEditText,
 #memoText {
   height: clamp(110px, 25vh, 220px);
   font-size: 14px;
   margin-bottom: 8px;
 }
+#taskPreview,
 #memoPreview {
   background: #f6f7fb;
   white-space: pre-wrap;
@@ -985,9 +1049,11 @@ form .memoItem {
   padding: 12px;
   margin-bottom: 10px;
 }
+#taskEditHelp,
 #memoHelp {
   color: var(--muted);
 }
+#taskEditError,
 #memoError {
   color: #b33030;
   font-size: 13px;
@@ -996,6 +1062,7 @@ form .memoItem {
   color: var(--accent);
   font-size: 13px;
 }
+#taskDeleteDialog .danger,
 #memoDialog .danger {
   background: #b32626;
   color: white;

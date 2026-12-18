@@ -17,3 +17,7 @@
 | FIX-003 | Done | P1 | DATA | store | Codex の SessionEnd で処理中を解除する | FIX-002 | [個票](tasks/FIX-003_session_end.md) |
 | DATA-001 | Done | P1 | DATA | store | プロジェクトの連携解除 | None | [個票](tasks/DATA-001_unlink.md) |
 | FIX-004 | Done | P1 | UI | sessions | 履歴未確認の Codex を保留する | FIX-003 | [個票](tasks/FIX-004_pending.md) |
+| UI-006 | Done | P1 | UI | tasks | タスクの複数行入力と削除 | None | [個票](tasks/UI-006_tasks.md) |
+| UI-007 | Done | P1 | UI | tasks | 登録済みタスクの内容を編集する | UI-006 | [個票](tasks/UI-007_edit_tasks.md) |
+| UI-008 | Done | P1 | UI | tasks | タスクのドラッグ並べ替え | UI-007 | [個票](tasks/UI-008_task_order.md) |
+| UI-009 | Done | P1 | UI | tasks | 完了にしたタスクを末尾へ移動 | UI-008 | [個票](tasks/UI-009_done_last.md) |

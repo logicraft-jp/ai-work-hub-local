@@ -638,12 +638,197 @@ function list(items) {
  ${marks.size ? `<div class="line batch">${marks.size}件<select id="batch" aria-label="一括変更先">${options()}</select>${btn("batch", "移動")}${btn("clear", "解除")}</div>` : ""}</div>
  <div class="scroll">${items.map(view === "next" ? nextRow : sessionRow).join("") || `<div class="empty">${icon("circle-check")}${filter.startsWith("running-") && !query ? ai(filter.slice(8)) + " で処理中のセッションはありません" : view === "next" && !query && !filter ? "未完了の次回メモはありません" : view === "review" && !query && !filter ? "要確認はありません" : view === "unread" && !query && !filter ? "未読はありません" : "該当するセッションはありません"}${btn("all", "すべてを見る")}</div>`}</div><div class="keys">↑ ↓ 選択　 Enter 詳細　 Esc 一覧</div></section>`;
 }
+const taskEditDialog = $("#taskEditDialog"),
+  taskEditText = $("#taskEditText"),
+  taskEditError = $("#taskEditError");
+let taskEdit,
+  savingTask = false;
+taskEditDialog.addEventListener("cancel", (e) => {
+  e.preventDefault();
+  if (!savingTask) closeTaskEditor();
+});
+taskEditText.addEventListener("input", () => {
+  taskEditError.textContent = "";
+});
+function closeTaskEditor() {
+  taskEditDialog.close();
+  $(`[data-action="editTask"][data-id="${CSS.escape(taskEdit.id)}"]`)?.focus();
+}
+async function saveTask() {
+  if (savingTask || !taskEditDialog.open) return;
+  const title = taskEditText.value.trim();
+  if (!title) {
+    taskEditError.textContent = "タスク名を入力してください。";
+    return taskEditText.focus();
+  }
+  savingTask = true;
+  taskEditText.readOnly = true;
+  const buttons = taskEditDialog.querySelectorAll("button");
+  for (const button of buttons) button.disabled = true;
+  try {
+    try {
+      await call("task", { ...taskEdit, title });
+    } catch {
+      taskEditError.textContent =
+        "保存できませんでした。タスクが変更または削除された可能性があります。入力内容をコピーしてから、タスクを開き直してください。";
+      taskEditText.focus();
+      return refresh();
+    }
+    closeTaskEditor();
+    await refresh();
+  } finally {
+    savingTask = false;
+    taskEditText.readOnly = false;
+    for (const button of buttons) button.disabled = false;
+  }
+}
+const taskDeleteDialog = $("#taskDeleteDialog");
+let pendingTaskDelete;
+taskDeleteDialog.addEventListener("close", () => {
+  if (!pendingTaskDelete) return;
+  $(
+    `[data-action="deleteTask"][data-id="${CSS.escape(pendingTaskDelete.id)}"]`,
+  )?.focus();
+  pendingTaskDelete = null;
+});
+let taskDrag,
+  savingOrder = false;
+function taskOrder(grip) {
+  const row = grip.closest(".task");
+  const expectedIds = [...row.parentElement.querySelectorAll(".task")].map(
+    (item) => item.dataset.taskId,
+  );
+  return {
+    sessionId: view === "tasks" ? null : selected,
+    expectedIds,
+    row,
+    from: expectedIds.indexOf(row.dataset.taskId),
+  };
+}
+async function moveTask({ sessionId, expectedIds, from }, to) {
+  if (savingOrder || from === to || to < 0 || to >= expectedIds.length) return;
+  const ids = [...expectedIds];
+  const [id] = ids.splice(from, 1);
+  ids.splice(to, 0, id);
+  savingOrder = true;
+  try {
+    await call("reorderTasks", { sessionId, expectedIds, ids });
+  } finally {
+    try {
+      await refresh();
+      document
+        .getElementById("grip-" + id)
+        ?.scrollIntoView({ block: "nearest" });
+    } finally {
+      savingOrder = false;
+    }
+  }
+}
+function markTaskTarget(drag) {
+  const target = document.elementFromPoint(drag.x, drag.y)?.closest(".task");
+  drag.target?.classList.remove("dropBefore", "dropAfter");
+  drag.target = null;
+  drag.to = drag.from;
+  if (
+    !target ||
+    target === drag.row ||
+    target.parentElement !== drag.row.parentElement
+  )
+    return;
+  const rect = target.getBoundingClientRect();
+  const after = drag.y >= rect.top + rect.height / 2;
+  const index = drag.expectedIds.indexOf(target.dataset.taskId);
+  drag.to = index + Number(after) - Number(index > drag.from);
+  if (drag.to === drag.from) return;
+  drag.target = target;
+  target.classList.add(after ? "dropAfter" : "dropBefore");
+}
+function scrollTasks() {
+  const drag = taskDrag;
+  if (!drag?.active) return;
+  const box = drag.scroll.getBoundingClientRect();
+  if (
+    drag.x >= box.left &&
+    drag.x <= box.right &&
+    drag.y >= box.top &&
+    drag.y <= box.bottom
+  ) {
+    const step = drag.y < box.top + 32 ? -8 : drag.y > box.bottom - 32 ? 8 : 0;
+    if (step) {
+      drag.scroll.scrollTop += step;
+      markTaskTarget(drag);
+    }
+  }
+  drag.frame = requestAnimationFrame(scrollTasks);
+}
+function stopTaskDrag() {
+  const drag = taskDrag;
+  if (!drag) return;
+  taskDrag = null;
+  cancelAnimationFrame(drag.frame);
+  drag.row.classList.remove("dragging");
+  drag.target?.classList.remove("dropBefore", "dropAfter");
+  if (drag.grip.hasPointerCapture(drag.pointerId))
+    drag.grip.releasePointerCapture(drag.pointerId);
+  if (drag.redraw) render();
+}
+document.addEventListener("pointerdown", (e) => {
+  const grip = e.target.closest(".taskGrip");
+  if (
+    !grip ||
+    grip.disabled ||
+    !e.isPrimary ||
+    e.button !== 0 ||
+    savingOrder ||
+    taskDrag
+  )
+    return;
+  grip.setPointerCapture(e.pointerId);
+  taskDrag = {
+    ...taskOrder(grip),
+    grip,
+    pointerId: e.pointerId,
+    scroll: grip.closest(".scroll"),
+    startY: e.clientY,
+  };
+});
+document.addEventListener("pointermove", (e) => {
+  const drag = taskDrag;
+  if (!drag || drag.pointerId !== e.pointerId) return;
+  drag.x = e.clientX;
+  drag.y = e.clientY;
+  if (!drag.active) {
+    if (Math.abs(drag.y - drag.startY) < 4) return;
+    drag.active = true;
+    drag.row.classList.add("dragging");
+    drag.frame = requestAnimationFrame(scrollTasks);
+  }
+  markTaskTarget(drag);
+});
+document.addEventListener(
+  "pointerup",
+  guard(async (e) => {
+    const drag = taskDrag;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    if (drag.active) {
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      markTaskTarget(drag);
+    }
+    stopTaskDrag();
+    if (drag.active) await moveTask(drag, drag.to);
+  }),
+);
+document.addEventListener("lostpointercapture", (e) => {
+  if (taskDrag?.pointerId === e.pointerId) stopTaskDrag();
+});
+window.addEventListener("blur", stopTaskDrag);
 function taskList(s) {
   const tasks = state.tasks.filter((t) => !s || t.sessionId === s.id);
-  return `<div class="line"><input id="newTask" placeholder="タスク名" maxlength="1000">${btn("addTask", "追加", "plus")}</div>${tasks
+  return `<div class="line"><textarea id="newTask" aria-label="タスク名" placeholder="タスク名（Enter で改行、⌘+Enter で追加）" maxlength="1000" rows="2"></textarea>${btn("addTask", "追加", "plus")}</div>${tasks
     .map(
       (t) =>
-        `<div class="line task"><select aria-label="タスクの状態" data-progress="${t.id}">${[
+        `<div class="line task" data-task-id="${esc(t.id)}"><button type="button" class="taskGrip" id="grip-${esc(t.id)}" aria-label="タスクを並べ替え" title="ドラッグまたは上下キーで並べ替え" ${tasks.length < 2 ? "disabled" : ""}>${icon("grip-vertical")}</button><select aria-label="タスクの状態" data-progress="${t.id}">${[
           ["todo", "未着手"],
           ["doing", "進行中"],
           ["done", "完了"],
@@ -654,7 +839,7 @@ function taskList(s) {
           )
           .join(
             "",
-          )}</select><div class="${t.status === "done" ? "done" : ""}">${esc(t.title)}<small>${projectLabel(t.projectId)}${s && s.projectId !== t.projectId ? " · 所属が異なります" : ""}</small></div>${!s && t.sessionId ? btn("related", esc(label(find(t.sessionId))), "", "link", t.sessionId) : ""}</div>`,
+          )}</select><div class="${t.status === "done" ? "done" : ""}"><span class="taskTitle">${esc(t.title)}</span><small>${projectLabel(t.projectId)}${s && s.projectId !== t.projectId ? " · 所属が異なります" : ""}</small></div>${!s && t.sessionId ? btn("related", esc(label(find(t.sessionId))), "", "link", t.sessionId) : ""}${btn("editTask", "編集", "", "", t.id)}${btn("deleteTask", "削除", "", "danger", t.id)}</div>`,
     )
     .join("")}`;
 }
@@ -897,6 +1082,10 @@ function settings() {
  <p>セッションを特定できない通知　${state.unresolved}件</p></details></div></article>`;
 }
 function render() {
+  if (taskDrag) {
+    taskDrag.redraw = true;
+    return;
+  }
   if (
     sessionMenu.open &&
     find(unreadItem.dataset.id)?.unread !== unreadItem.disabled
@@ -950,12 +1139,18 @@ function render() {
   const target = old
     ? document.getElementById(old)
     : focus.matches(
-          'button[data-action="unlinkProject"], .folders button[data-action="folder"]',
+          '.task button[data-action="editTask"], .task button[data-action="deleteTask"]',
         )
       ? $(
-          `.folders button[data-action="${focus.dataset.action}"][data-id="${CSS.escape(focus.dataset.id)}"]`,
+          `.task button[data-action="${focus.dataset.action}"][data-id="${CSS.escape(focus.dataset.id)}"]`,
         )
-      : null;
+      : focus.matches(
+            'button[data-action="unlinkProject"], .folders button[data-action="folder"]',
+          )
+        ? $(
+            `.folders button[data-action="${focus.dataset.action}"][data-id="${CSS.escape(focus.dataset.id)}"]`,
+          )
+        : null;
   if (target && (same || old === "query")) {
     target.focus({ preventScroll: true });
     if (pos != null) target.setSelectionRange(pos, end);
@@ -1214,6 +1409,41 @@ document.addEventListener(
         detail = false;
         message("結果を確認済みにしました");
         break;
+      case "editTask": {
+        const task = state.tasks.find((t) => t.id === id);
+        taskEdit = { id, expectedRevision: task.revision };
+        taskEditText.value = task.title;
+        taskEditError.textContent = "";
+        taskEditDialog.showModal();
+        return;
+      }
+      case "cancelEditTask":
+        if (!savingTask) closeTaskEditor();
+        return;
+      case "saveTask":
+        return saveTask();
+      case "deleteTask": {
+        const task = state.tasks.find((t) => t.id === id);
+        pendingTaskDelete = { id, expectedRevision: task.revision };
+        $("#taskPreview").textContent = task.title;
+        taskDeleteDialog.showModal();
+        return;
+      }
+      case "cancelDeleteTask":
+        return taskDeleteDialog.close();
+      case "confirmDeleteTask": {
+        if (!taskDeleteDialog.open) return;
+        const target = pendingTaskDelete;
+        pendingTaskDelete = null;
+        taskDeleteDialog.close();
+        try {
+          await call("deleteTask", target);
+        } finally {
+          await refresh();
+          $("#newTask")?.focus();
+        }
+        return;
+      }
       case "addTask": {
         const title = $("#newTask").value.trim();
         if (!title) return $("#newTask").focus();
@@ -1371,7 +1601,27 @@ document.addEventListener(
 document.addEventListener(
   "keydown",
   guard(async (e) => {
-    if (sessionMenu.open) return;
+    if (taskDrag) {
+      if (e.key === "Escape") stopTaskDrag();
+      e.preventDefault();
+      return;
+    }
+    if (
+      e.target.matches(".taskGrip") &&
+      ["ArrowUp", "ArrowDown"].includes(e.key)
+    ) {
+      e.preventDefault();
+      const order = taskOrder(e.target);
+      return moveTask(order, order.from + (e.key === "ArrowDown" ? 1 : -1));
+    }
+    if (sessionMenu.open || taskDeleteDialog.open) return;
+    if (taskEditDialog.open) {
+      if (e.metaKey && ["Enter", "s"].includes(e.key) && !e.isComposing) {
+        e.preventDefault();
+        if (!e.repeat) await saveTask();
+      }
+      return;
+    }
     if (colorDialog.open) {
       if (
         e.key === "Enter" &&
@@ -1413,8 +1663,16 @@ document.addEventListener(
       $("main").classList.remove("menu");
       render();
     }
-    if (e.key === "Enter" && e.target.id === "newTask")
-      $("[data-action=addTask]").click();
+    if (
+      e.key === "Enter" &&
+      e.metaKey &&
+      e.target.id === "newTask" &&
+      !e.isComposing
+    ) {
+      e.preventDefault();
+      if (!e.repeat) $("[data-action=addTask]").click();
+      return;
+    }
     if (e.key === "Enter" && e.target.id === "name")
       $("[data-action=rename]").click();
     if (e.target.matches("input,textarea,select")) return;

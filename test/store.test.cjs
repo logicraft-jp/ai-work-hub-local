@@ -39,7 +39,7 @@ function fixture(t) {
 }
 test("empty SQLite migration, permissions, reopen and offline note persistence", (t) => {
   const f = fixture(t);
-  assert.equal(f.store.snapshot().schemaVersion, 8);
+  assert.equal(f.store.snapshot().schemaVersion, 9);
   assert.equal(fs.statSync(f.store.filename).mode & 0o777, 0o600);
   f.hook("SessionStart");
   let s = f.store.snapshot().sessions[0];
@@ -526,7 +526,7 @@ test("v1 migration creates pre-update backup and retains rows", (t) => {
   const id = f.store.snapshot().sessions[0].id;
   const db = new DatabaseSync(f.store.filename);
   db.exec(
-    "DROP TABLE excluded_paths; ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity; ALTER TABLE sessions DROP COLUMN source_project_id; DROP TABLE pending_next; DROP TABLE completed_next; ALTER TABLE sessions DROP COLUMN source_updated_at; ALTER TABLE sessions DROP COLUMN archived; PRAGMA user_version=1;",
+    "ALTER TABLE tasks DROP COLUMN sort_order; DROP TABLE excluded_paths; ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity; ALTER TABLE sessions DROP COLUMN source_project_id; DROP TABLE pending_next; DROP TABLE completed_next; ALTER TABLE sessions DROP COLUMN source_updated_at; ALTER TABLE sessions DROP COLUMN archived; PRAGMA user_version=1;",
   );
   db.close();
   f.restart();
@@ -537,7 +537,7 @@ test("v1 migration creates pre-update backup and retains rows", (t) => {
   f.store.action("renameSession", { id, displayName: "変更後" });
   f.store.action("restore", { path: path.join(folder, saved) });
   assert.equal(f.store.snapshot().sessions[0].displayName, null);
-  assert.equal(f.store.snapshot().schemaVersion, 8);
+  assert.equal(f.store.snapshot().schemaVersion, 9);
   assert.equal(f.store.snapshot().sessions[0].id, id);
   assert(
     fs
@@ -753,7 +753,7 @@ test("v6 migration and backup restoration start existing sessions read and retai
   const original = f.store.snapshot().sessions[0];
   const raw = new DatabaseSync(f.store.filename);
   raw.exec(
-    "DROP TABLE excluded_paths; ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; PRAGMA user_version=6",
+    "ALTER TABLE tasks DROP COLUMN sort_order; DROP TABLE excluded_paths; ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; PRAGMA user_version=6",
   );
   raw.close();
   f.restart();
@@ -777,4 +777,147 @@ test("v6 migration and backup restoration start existing sessions read and retai
   f.store.action("restore", current);
   assert.equal(f.store.snapshot().sessions[0].unread, true);
   assert.equal(f.store.snapshot().sessions[0].statusRevision, 1);
+});
+
+test("task deletion checks revisions, preserves other records and persists multiline titles", (t) => {
+  const f = fixture(t);
+  f.hook("SessionStart");
+  const session = f.store.snapshot().sessions[0];
+  const title = "最初の手順\n次の手順";
+  const task = f.store.action("task", {
+    title,
+    sessionId: session.id,
+    projectId: f.p.id,
+  });
+  const other = f.store.action("task", { title: "残すタスク" });
+  f.restart();
+  assert.equal(
+    f.store.snapshot().tasks.find((x) => x.id === task.id).title,
+    title,
+  );
+  const updated = f.store.action("task", {
+    id: task.id,
+    expectedRevision: task.revision,
+    status: "doing",
+  });
+  for (const expectedRevision of [
+    undefined,
+    task.revision,
+    String(updated.revision),
+  ]) {
+    assert.throws(() =>
+      f.store.action("deleteTask", { id: task.id, expectedRevision }),
+    );
+    assert.equal(f.store.snapshot().tasks.length, 2);
+  }
+  assert.throws(() =>
+    f.store.action("deleteTask", { id: "missing", expectedRevision: 1 }),
+  );
+  assert.deepEqual(
+    f.store.action("deleteTask", {
+      id: task.id,
+      expectedRevision: updated.revision,
+    }),
+    { id: task.id },
+  );
+  assert.throws(() =>
+    f.store.action("deleteTask", {
+      id: task.id,
+      expectedRevision: updated.revision,
+    }),
+  );
+  f.restart();
+  assert.deepEqual(
+    f.store.snapshot().tasks.map((x) => x.id),
+    [other.id],
+  );
+  assert.equal(f.store.snapshot().sessions[0].id, session.id);
+  assert.equal(f.store.snapshot().projects.length, 1);
+});
+
+test("task ordering migrates v8, isolates session slots, rejects conflicts and restores backups", (t) => {
+  const f = fixture(t);
+  f.hook("SessionStart");
+  const sessionId = f.store.snapshot().sessions[0].id;
+  const a = f.store.action("task", { title: "A", sessionId });
+  const b = f.store.action("task", { title: "B" });
+  const c = f.store.action("task", { title: "C", sessionId });
+  const ids = () => f.store.snapshot().tasks.map((t) => t.id);
+  const raw = new DatabaseSync(f.store.filename);
+  raw.exec("ALTER TABLE tasks DROP COLUMN sort_order; PRAGMA user_version=8");
+  raw.close();
+  f.restart();
+  assert.deepEqual(ids(), [c.id, b.id, a.id]);
+  const legacy = path.join(
+    f.root,
+    "data",
+    "backups",
+    fs
+      .readdirSync(path.join(f.root, "data", "backups"))
+      .find((n) => n.startsWith("before-migration")),
+  );
+  const before = f.store.snapshot().tasks;
+  assert.deepEqual(
+    f.store.action("reorderTasks", {
+      sessionId,
+      expectedIds: [c.id, a.id],
+      ids: [a.id, c.id],
+    }),
+    { ok: true },
+  );
+  assert.deepEqual(ids(), [a.id, b.id, c.id]);
+  for (const args of [
+    { sessionId, expectedIds: [c.id, a.id], ids: [a.id, c.id] },
+    { sessionId, expectedIds: [a.id, c.id], ids: [a.id, a.id] },
+    { sessionId, expectedIds: [a.id, c.id], ids: [a.id, b.id] },
+    { sessionId, expectedIds: [a.id, c.id], ids: [a.id] },
+    { sessionId: "missing", expectedIds: [], ids: [] },
+  ])
+    assert.throws(() => f.store.action("reorderTasks", args));
+  assert.deepEqual(ids(), [a.id, b.id, c.id]);
+  assert.deepEqual(
+    [...f.store.snapshot().tasks].sort((a, b) => a.id.localeCompare(b.id)),
+    [...before].sort((a, b) => a.id.localeCompare(b.id)),
+  );
+  const backup = f.store.action("backup");
+  f.store.action("reorderTasks", {
+    sessionId: null,
+    expectedIds: ids(),
+    ids: [b.id, c.id, a.id],
+  });
+  f.restart();
+  assert.deepEqual(ids(), [b.id, c.id, a.id]);
+  f.store.action("restore", backup);
+  assert.deepEqual(ids(), [a.id, b.id, c.id]);
+  f.store.action("restore", { path: legacy });
+  assert.deepEqual(ids(), [c.id, b.id, a.id]);
+  const d = f.store.action("task", { title: "new" });
+  assert.deepEqual(ids(), [d.id, c.id, b.id, a.id]);
+});
+
+test("only entering done moves a task to the end of the manual order", (t) => {
+  const f = fixture(t);
+  const task = (args) => f.store.action("task", args);
+  const ids = () => f.store.snapshot().tasks.map((t) => t.id);
+  const a = task({ title: "A" }).id;
+  const b = task({ title: "B", status: "doing" }).id;
+  const c = task({ title: "C", status: "done" }).id;
+  assert.deepEqual(ids(), [b, a, c]);
+  assert.throws(() => task({ id: b, expectedRevision: 0, status: "done" }));
+  assert.deepEqual(ids(), [b, a, c]);
+  task({ id: b, expectedRevision: 1, status: "done" });
+  assert.deepEqual(ids(), [a, c, b]);
+  f.store.action("reorderTasks", {
+    sessionId: null,
+    expectedIds: ids(),
+    ids: [b, a, c],
+  });
+  task({ id: b, expectedRevision: 2, title: "changed" });
+  task({ id: b, expectedRevision: 3, status: "done" });
+  assert.deepEqual(ids(), [b, a, c]);
+  task({ id: b, expectedRevision: 4, status: "todo" });
+  assert.deepEqual(ids(), [b, a, c]);
+  task({ id: b, expectedRevision: 5, status: "done" });
+  f.restart();
+  assert.deepEqual(ids(), [a, c, b]);
 });

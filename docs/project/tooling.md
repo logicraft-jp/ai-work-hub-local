@@ -27,6 +27,8 @@
 | 連携解除 E2E | `node scripts/unlink-e2e.cjs` | available | 匿名の2プロジェクトで確認 |
 | 未読 E2E | `node scripts/unread-e2e.cjs` | available | 匿名 DB の状態変更、詳細閲覧と再起動 |
 | 処理中表示 E2E | `node scripts/running-e2e.cjs` | available | 同上 |
+| タスク並べ替え | `node scripts/task-order-e2e.cjs` | available | ドラッグ、取消、上下キー、関連タスク、完了時の末尾移動、競合、狭幅、再起動 |
+| タスク E2E | `node scripts/tasks-e2e.cjs` | available | 匿名 DB で複数行入力・編集・削除を確認 |
 | 次回メモ E2E | `node scripts/checklist-e2e.cjs` | available | 同上 |
 | 静的解析 | 未設定 | not configured | package scripts に lint コマンドなし |
 | 型検査 | 未設定 | not configured | package scripts に typecheck コマンドなし |

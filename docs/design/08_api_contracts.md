@@ -17,3 +17,11 @@ UI-005 の markUnread({id}) は既読の対象だけ未読に戻し、{revision}
 ## DATA-001
 
 unlinkProject({id}) は登録 ID を検証し、メイン側の確認後に DB 操作 unlinkProject({id}) を実行する。成功時 {unlinked:true}、取消時 {unlinked:false}、不明 ID は PROJECT_NOT_FOUND。パス指定での削除は受け付けない。
+
+UI-006 の deleteTask({id, expectedRevision}) は指定のタスクが存在し版が一致した場合のみ1件を削除し {id} を返す。存在しない ID、版の不一致や欠落は操作エラーとし変更しない。task の title は内部の改行を保持する。
+
+UI-007 は既存の task({id, title, expectedRevision}) を使い、編集開始時の版で内容だけを更新する。削除済み・版不一致では更新しない。
+
+UI-008 の reorderTasks({sessionId, expectedIds, ids}) は全体（sessionId は null）または指定セッションの現在順が expectedIds と一致し、ids がその並べ替えの場合のみ更新して {ok:true} を返す。対象外・不足・重複・順序競合は操作エラーとし部分更新しない。本文や進捗、版は変更しない。
+
+UI-009 は task で done に遷移する時（done での新規登録を含む）に同一トランザクションで sort_order を最大値の次に設定する。版競合では状態・順序とも変更しない。
