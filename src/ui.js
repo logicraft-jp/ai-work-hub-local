@@ -102,20 +102,7 @@ const nav = [
 ];
 const project = (id) =>
   state.projects.find((p) => p.id === id)?.name || "未分類";
-const palette = {
-  blue: { name: "青", hex: "#2965D6" },
-  orange: { name: "オレンジ", hex: "#CE5909" },
-  teal: { name: "青緑", hex: "#00857C" },
-  purple: { name: "紫", hex: "#8742CB" },
-  pink: { name: "ピンク", hex: "#CB3379" },
-  green: { name: "緑", hex: "#538215" },
-  brown: { name: "茶", hex: "#925233" },
-  sky: { name: "水色", hex: "#0087B8" },
-};
-const isHex = (value) => /^#[0-9a-f]{6}$/i.test(value);
-const colorHex = (value) => palette[value]?.hex ?? value;
 const projectColors = new Map();
-const colorKey = (id) => "awh-project-color:" + id;
 function assignProjectColors(projects) {
   const colors = Object.keys(palette);
   const counts = Object.fromEntries(colors.map((color) => [color, 0]));
@@ -257,6 +244,7 @@ function guard(fn) {
     }
   };
 }
+let pendingSession;
 async function refresh() {
   const version = ++epoch;
   const data = await call("state");
@@ -267,6 +255,32 @@ async function refresh() {
   }
   state = { ...data, sessions: visibleSessions(data) };
   assignProjectColors(data.projects);
+  if (pendingSession && !$("dialog[open]") && !taskDrag) {
+    const target = pendingSession;
+    pendingSession = null;
+    const row = find(target.id);
+    if (
+      !row ||
+      data.discoveryRoot?.mode !== "registered" ||
+      data.discoveryRoot.paused.includes(row.sourceProjectId)
+    ) {
+      render();
+      message("このセッションは現在表示できません。", true);
+      return;
+    }
+    navigate("unread", row.id);
+    if (selected === row.id) {
+      $(".current .session")?.scrollIntoView({ block: "nearest" });
+      $("main article").scrollTop = 0;
+      await markRead(row, target.statusRevision);
+      if (selected === row.id && view === "unread" && detail) {
+        const heading = $("main article h1");
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }
+    }
+    return;
+  }
   render();
 }
 function options(id) {
@@ -770,7 +784,8 @@ function stopTaskDrag() {
   drag.target?.classList.remove("dropBefore", "dropAfter");
   if (drag.grip.hasPointerCapture(drag.pointerId))
     drag.grip.releasePointerCapture(drag.pointerId);
-  if (drag.redraw) render();
+  if (pendingSession) void guard(refresh)();
+  else if (drag.redraw) render();
 }
 document.addEventListener("pointerdown", (e) => {
   const grip = e.target.closest(".taskGrip");
@@ -1156,12 +1171,33 @@ function render() {
     if (pos != null) target.setSelectionRange(pos, end);
   }
 }
-async function markRead(s) {
+async function markRead(s, statusRevision = s?.statusRevision) {
   if (!s?.unread) return;
-  await call("markRead", { id: s.id, statusRevision: s.statusRevision });
+  await call("markRead", { id: s.id, statusRevision });
   await refresh();
 }
+async function markUnread(id) {
+  await call("markUnread", { id });
+  await refresh();
+}
+// Opening immediately replaces the row and hides the entire list at narrow widths.
+let pendingClick;
+function cancelSessionClick() {
+  clearTimeout(pendingClick?.timer);
+  pendingClick = undefined;
+}
+function openSessionRow(row) {
+  if (!row || !rows().some((s) => s.id === row.id)) return;
+  selected = row.id;
+  detail = true;
+  render();
+  return markRead(row);
+}
+document.addEventListener("keydown", cancelSessionClick);
+document.addEventListener("contextmenu", cancelSessionClick);
+window.addEventListener("blur", cancelSessionClick);
 function navigate(next, id, selection = "") {
+  cancelSessionClick();
   view = next;
   selected = id;
   detail = !!id;
@@ -1230,6 +1266,8 @@ $("#menu").innerHTML = icon("panel-left");
 document.addEventListener(
   "click",
   guard(async (e) => {
+    const previousId = pendingClick?.id;
+    cancelSessionClick();
     const b = e.target.closest("button");
     if (!b) return;
     e.preventDefault();
@@ -1358,11 +1396,22 @@ document.addEventListener(
           }
         }
         return render();
-      case "session":
-        selected = id;
-        detail = true;
-        render();
-        return markRead(find(id));
+      case "session": {
+        const row = find(id);
+        if (!e.detail) return openSessionRow(row);
+        if (previousId === id) return markUnread(id);
+        pendingClick = {
+          id,
+          timer: setTimeout(
+            guard(() => {
+              pendingClick = undefined;
+              return openSessionRow(row);
+            }),
+            350,
+          ),
+        };
+        return;
+      }
       case "related":
         navigate("all", id);
         if (selected === id) return markRead(find(id));
@@ -1371,8 +1420,7 @@ document.addEventListener(
         return markRead(s);
       case "markUnread":
         sessionMenu.close();
-        await call("markUnread", { id });
-        return refresh();
+        return markUnread(id);
       case "clear":
         marks.clear();
         return render();
@@ -1693,5 +1741,23 @@ document.addEventListener(
     }
   }),
 );
+hub.onSession(
+  guard(async (target) => {
+    pendingSession = target;
+    sessionMenu.close();
+    await refresh();
+  }),
+);
+document.addEventListener(
+  "close",
+  guard(async () => {
+    if (pendingSession) await refresh();
+  }),
+  true,
+);
 hub.onChange(guard(refresh));
 guard(refresh)();
+$("#desktopPanel").addEventListener(
+  "click",
+  guard(() => call("desktopPanel")),
+);

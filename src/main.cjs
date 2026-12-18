@@ -26,6 +26,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   let db,
+    desktop,
     diagnostics,
     inbox,
     projectFinder,
@@ -41,6 +42,7 @@ if (!app.requestSingleInstanceLock()) {
     generation = 0;
   function show() {
     if (win) {
+      if (win.isMinimized()) win.restore();
       win.show();
       win.focus();
       return;
@@ -72,7 +74,16 @@ if (!app.requestSingleInstanceLock()) {
     });
     win.loadURL(entry);
   }
+  function showSession(target) {
+    show();
+    const contents = win.webContents;
+    const deliver = () => contents.send(channel + "session", target);
+    if (contents.isLoadingMainFrame())
+      contents.once("did-finish-load", deliver);
+    else deliver();
+  }
   function changed() {
+    desktop?.schedule();
     win?.webContents.send(channel + "changed");
   }
   async function scan(manual = false, eventOnly = false) {
@@ -234,6 +245,8 @@ if (!app.requestSingleInstanceLock()) {
   }
   async function request(op, a) {
     switch (op) {
+      case "desktopPanel":
+        return desktop.toggle();
       case "state": {
         const snap = db.snapshot();
         return {
@@ -521,6 +534,13 @@ if (!app.requestSingleInstanceLock()) {
         }
       });
       show();
+      desktop = require("./desktop-controller.cjs").createDesktop({
+        dir,
+        db,
+        show,
+        showSession,
+        changed,
+      });
       void diagnostics.run();
       watcher = fs.watch(dir, (_event, file) => {
         if (!file || file === "hub.sqlite") monitor();
@@ -554,6 +574,7 @@ if (!app.requestSingleInstanceLock()) {
       app.quit();
     });
   app.on("window-all-closed", () => {});
+  app.on("before-quit", () => desktop?.dispose());
   app.on("will-quit", () => {
     generation++;
     cancelHistory();

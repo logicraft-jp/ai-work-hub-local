@@ -60,6 +60,7 @@ async function run() {
     await expect(p.locator(".taskTitle")).toHaveCSS("white-space", "pre-wrap");
     await p.locator("aside [data-id=all]").click();
     await p.locator('.session[data-id="' + session.id + '"]').click();
+    await p.locator("main.detail").waitFor();
     await p.fill("#newTask", "関連タスク\n手順2");
     await p.locator("[data-action=addTask]").click();
     await expect.poll(() => db.snapshot().tasks.length).toBe(2);

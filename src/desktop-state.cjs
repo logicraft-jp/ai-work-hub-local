@@ -1,0 +1,123 @@
+"use strict";
+function projectDesktop(snapshot, config, prefs = {}) {
+  const projects = new Map(snapshot.projects.map((p) => [p.id, p.name]));
+  const paused = new Set(config?.paused || []);
+  const active = (id) =>
+    config?.mode === "registered" && projects.has(id) && !paused.has(id);
+  const linked = new Set([
+    ...snapshot.tasks.map((t) => t.sessionId),
+    ...snapshot.completedNext.map((n) => n.sessionId),
+    ...snapshot.sessions.map((s) => s.parentSessionId),
+  ]);
+  const sessions = snapshot.sessions.filter(
+    (s) =>
+      active(s.sourceProjectId ?? s.projectId) &&
+      (s.provider !== "codex" ||
+        s.kind !== "normal" ||
+        !s.lastObservedAt ||
+        s.title ||
+        s.sourceUpdatedAt ||
+        s.archived !== null ||
+        s.displayName ||
+        s.assignmentMode === "manual" ||
+        s.notes?.free ||
+        s.notes?.next ||
+        s.nextItems.length ||
+        linked.has(s.id)),
+  );
+  const project = (id) => projects.get(id) || "未分類";
+  const sessionIds = new Set(sessions.map((s) => s.id));
+  const choices = snapshot.tasks
+    .filter(
+      (t) =>
+        t.status !== "done" &&
+        (t.projectId == null || active(t.projectId)) &&
+        (!t.sessionId || sessionIds.has(t.sessionId)),
+    )
+    .map((t) => ({
+      key: "task:" + t.id,
+      title: t.title,
+      projectId: t.projectId,
+      project: project(t.projectId),
+      source: t.status === "doing" ? "進行中のタスク" : "未着手のタスク",
+    }));
+  const recent = [...sessions].sort((a, b) =>
+    (b.lastObservedAt || b.sourceUpdatedAt || "").localeCompare(
+      a.lastObservedAt || a.sourceUpdatedAt || "",
+    ),
+  );
+  for (const s of recent)
+    for (const n of s.nextItems)
+      choices.push({
+        key: "next:" + s.id + ":" + n.id,
+        title: n.text,
+        projectId: s.projectId,
+        project: project(s.projectId),
+        source: "次回メモ",
+      });
+  const byKey = new Map(choices.map((c) => [c.key, c]));
+  const pin = byKey.has(prefs.pin) ? prefs.pin : null;
+  const focus =
+    byKey.get(pin) ||
+    choices.find((c) => c.source === "進行中のタスク") ||
+    choices.find((c) => c.source === "次回メモ") ||
+    null;
+  const rows = sessions
+    .map((s) => {
+      const kind = s.unread
+        ? "unread"
+        : ["waiting", "running"].includes(s.status)
+          ? s.status
+          : null;
+      return (
+        kind && {
+          id: s.id,
+          title: s.displayName || s.title || "名前のないセッション",
+          projectId: s.projectId,
+          project: project(s.projectId),
+          ai: s.provider === "codex" ? "Codex" : "Claude Code",
+          time: s.lastObservedAt || s.sourceUpdatedAt,
+          kind,
+          status: s.status,
+          next: byKey.get("next:" + s.id + ":" + s.nextItems[0]?.id) || null,
+          statusRevision: s.statusRevision,
+        }
+      );
+    })
+    .filter(Boolean)
+    .sort(
+      (a, b) =>
+        ["unread", "waiting", "running"].indexOf(a.kind) -
+          ["unread", "waiting", "running"].indexOf(b.kind) ||
+        (b.time || "").localeCompare(a.time || ""),
+    );
+  const runningByAI = {};
+  let running = 0;
+  for (const row of rows) {
+    if (row.status !== "running") continue;
+    running++;
+    runningByAI[row.ai] = (runningByAI[row.ai] || 0) + 1;
+  }
+  const waiting = rows.filter((r) => r.kind === "waiting").length;
+  const unread = rows.filter((r) => r.kind === "unread").length;
+  return {
+    state: {
+      mini: prefs.mini === true,
+      pin,
+      focus,
+      choices,
+      rows,
+      runningByAI,
+      running,
+      unread,
+    },
+    title: unread
+      ? "未読 " + unread
+      : waiting
+        ? "承認待ち " + waiting
+        : running
+          ? "処理中 " + running
+          : "",
+  };
+}
+module.exports = { projectDesktop };

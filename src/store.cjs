@@ -306,6 +306,7 @@ function openStore(directory) {
         kind: s.kind,
         parentSessionId: s.parent_session_id,
         projectId: s.project_id,
+        sourceProjectId: s.source_project_id,
         folder: s.folder,
         title: s.title,
         sourceUpdatedAt: s.source_updated_at,

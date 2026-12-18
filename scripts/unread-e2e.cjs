@@ -195,6 +195,7 @@ async function run() {
     await p.waitForFunction(() => innerWidth === 1280);
     await nav("all").click();
     await row("unread-one").click();
+    await expect(p.locator("article h1")).toHaveText("商品一覧の見直し");
     const selectedTitle = await p.locator("article h1").innerText();
     const contextMenu = () => p.locator("#sessionMenu");
     const restoreUnread = () =>
@@ -272,13 +273,75 @@ async function run() {
     await row("unread-two").click();
     await expect(nav("unread").locator("small")).toHaveText("0");
     assert.equal(session("unread-two").unread, false);
+    // Double-click restores unread without selecting the target at either width.
+    for (const width of [1280, 480]) {
+      await app.evaluate(
+        ({ BrowserWindow }, width) =>
+          BrowserWindow.getAllWindows()[0].setSize(
+            width,
+            width === 480 ? 550 : 800,
+          ),
+        width,
+      );
+      await p.waitForFunction((width) => innerWidth === width, width);
+      if (await p.locator("main.detail").count())
+        await p.keyboard.press("Escape");
+      if (width === 480) await p.locator("#menu").click();
+      await nav("all").click();
+      await row("unread-one").click();
+      await expect(p.locator("article h1")).toHaveText("商品一覧の見直し");
+      await p.keyboard.press("Escape");
+      const selectedId = await p
+        .locator(".row.current .session")
+        .getAttribute("data-id");
+      const attentionBefore = session("history-only").attention;
+      await row("history-only").dblclick();
+      await expect.poll(() => session("history-only").unread).toBe(true);
+      await expect(p.locator(".row.current .session")).toHaveAttribute(
+        "data-id",
+        selectedId,
+      );
+      const revision = session("history-only").statusRevision;
+      await row("history-only").dblclick();
+      await expect(row("history-only").locator(".unreadDot")).toBeVisible();
+      assert.equal(session("history-only").statusRevision, revision);
+      assert.equal(session("history-only").attention, attentionBefore);
+      await p.screenshot({ path: root + "/double-click-" + width + ".png" });
+      await row("history-only").click();
+      await expect.poll(() => session("history-only").unread).toBe(false);
+      await expect(p.locator("article h1")).toHaveText("履歴だけの見本");
+      await p.keyboard.press("Escape");
+
+      if (width === 480) await p.locator("#menu").click();
+      await nav("next").click();
+      const memoSelection = (await p
+        .locator(".memoGroup.current .session")
+        .count())
+        ? await p.locator(".memoGroup.current .session").getAttribute("data-id")
+        : null;
+      await row("unread-two").dblclick();
+      await expect.poll(() => session("unread-two").unread).toBe(true);
+      if (memoSelection)
+        await expect(p.locator(".memoGroup.current .session")).toHaveAttribute(
+          "data-id",
+          memoSelection,
+        );
+      else await expect(p.locator(".memoGroup.current")).toHaveCount(0);
+      const memoRevision = session("unread-two").statusRevision;
+      await row("unread-two").dblclick();
+      await expect(row("unread-two").locator(".unreadDot")).toBeVisible();
+      assert.equal(session("unread-two").statusRevision, memoRevision);
+      await row("unread-two").click();
+      await expect.poll(() => session("unread-two").unread).toBe(false);
+      await p.keyboard.press("Escape");
+    }
     const bad = await p.evaluate(() =>
       window.hub.call("markUnread", { id: "missing-id" }),
     );
     assert.equal(bad.ok, false);
     assert.deepEqual(errors, []);
     console.log(
-      "PASS context menu unread restoration, cancellation, target isolation, disabled unread item, persisted manual unread, bounded menus, unread counts, row dots and mixed list, collapsed child count, child acknowledgement, initial selection, history exclusion, click and Enter acknowledgement, independent review, retained detail, restart, empty state, offline, wide and 480px screenshots",
+      "PASS double-click unread restoration on session and memo rows, context menu unread restoration, cancellation, target isolation, disabled unread item, persisted manual unread, bounded menus, unread counts, row dots and mixed list, collapsed child count, child acknowledgement, initial selection, history exclusion, click and Enter acknowledgement, independent review, retained detail, restart, empty state, offline, wide and 480px screenshots",
     );
   } finally {
     if (app) await app.close();

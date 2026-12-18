@@ -25,3 +25,13 @@ UI-007 は既存の task({id, title, expectedRevision}) を使い、編集開始
 UI-008 の reorderTasks({sessionId, expectedIds, ids}) は全体（sessionId は null）または指定セッションの現在順が expectedIds と一致し、ids がその並べ替えの場合のみ更新して {ok:true} を返す。対象外・不足・重複・順序競合は操作エラーとし部分更新しない。本文や進捗、版は変更しない。
 
 UI-009 は task で done に遷移する時（done での新規登録を含む）に同一トランザクションで sort_order を最大値の次に設定する。版競合では状態・順序とも変更しない。
+
+## UI-010 常駐表示
+
+本体の desktopPanel でパネルを開閉する。専用画面は desktop.call(op, args) を使い、専用の webContents・mainFrame・URL を確認する。成功時は表示用データ、失敗時は Promise の拒否。変更時は desktop.onChange から再取得する。起点は `src/desktop-preload.cjs:1` と `src/desktop-controller.cjs:184`。
+
+- 共通の state、pin({key})、mini({enabled})、show。key は未完了の候補または自動選択を表す null。
+- パネルの markRead({id, statusRevision}) は現在の未読と表示版が一致するときだけ受け付け、要確認は維持する。close でパネルを隠し、quit で終了する。
+- ミニ専用の fold({folded}) で1行表示を切り替える。ミニからの確認操作は拒否する。
+
+UI-012 パネル専用 openSession({id,statusRevision}) は未読行と版を照合し、本体の hub.onSession へ対象だけ通知する。対象外・古い版は拒否する。

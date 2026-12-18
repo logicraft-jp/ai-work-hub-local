@@ -124,6 +124,7 @@ async function run() {
     assert.deepEqual(order(), old);
     await p.locator("aside [data-id=all]").click();
     await p.locator('.session[data-id="' + session.id + '"]').click();
+    await p.locator("main.detail").waitFor();
     await drag(b, c);
     await expect.poll(order).toEqual([b, c, other, a]);
     await expect(p.locator(".task")).toHaveCount(3);

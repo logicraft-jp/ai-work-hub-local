@@ -11,12 +11,13 @@ Electron の UI、保存結果、収集結果の表示を変更するタスク�
 
 | 対象 | コマンド | 主な確認 |
 | --- | --- | --- |
+| 常駐表示 | `node scripts/desktop-e2e.cjs` | 処理中の集計と開閉、競合時の保護、固定、折りたたみ、再起動、収集停止・再開、IPC |
 | Codex の履歴確認 | `node scripts/pending-e2e.cjs` | 既存・新規の保留、件数、任意表示、履歴取得後の復帰 |
 | 基本操作、Hook、オフライン | `node scripts/offline.cjs` | 合成 Hook の保存と表示、ネットワークを遮断した画面操作 |
 | セッション一覧 | `node scripts/grouping-e2e.cjs` | 親子の展開、無題の表示、コマンド実行の表示切替 |
 | プロジェクト色 | `node scripts/project-colors-e2e.cjs` | 自動配色、カラーピッカー・RGB・HEX の連動、入力エラー、取消、フォーカス、一覧との一致、再起動後の保持、通常幅と最小幅の画像 |
 | 連携解除 | `node scripts/unlink-e2e.cjs` | 取消、エラー、対象限定削除、フォルダ保持、狭幅、フォーカス、再起動と空状態 |
-| 未読 | `node scripts/unread-e2e.cjs` | 未読件数、自動選択、詳細を開いた後の再通知、右クリックで未読に戻す操作と取消、要確認、再起動、通常幅と最小幅 |
+| 未読 | `node scripts/unread-e2e.cjs` | 未読件数、自動選択、詳細を開いた後の再通知、ダブルタップで未読に戻す操作と選択維持、右クリック操作と取消、要確認、再起動、通常幅と最小幅 |
 | 処理中表示 | `node scripts/running-e2e.cjs` | 合成セッションとイベントによる状態表示 |
 | タスク並べ替え | `node scripts/task-order-e2e.cjs` | ドラッグ、取消、上下キー、関連タスク、完了時の末尾移動、競合、狭幅、再起動 |
 | タスク | `node scripts/tasks-e2e.cjs` | 複数行入力、編集、空白、関連タスク、削除と取消、競合、最小幅、再起動 |

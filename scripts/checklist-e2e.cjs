@@ -67,6 +67,8 @@ async function run() {
     await start();
     await p.locator("aside [data-id=all]").click();
     await p.locator('.session[data-id="' + first.id + '"]').click();
+    await p.locator("main.detail").waitFor();
+    await expect(p.locator("article h1")).toHaveText("商品一覧の表示改善");
     await p.fill("#free", free);
     await p.locator("[data-action=save]").click();
     await expect.poll(() => current().notes.free).toBe(free);

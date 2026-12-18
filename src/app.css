@@ -1345,3 +1345,20 @@ nav .unreadCount {
   cursor: default;
   background: transparent;
 }
+
+#desktopPanel {
+  position: absolute;
+  left: 85px;
+  -webkit-app-region: no-drag;
+  padding: 5px;
+  background: transparent;
+  border-color: transparent;
+}
+#desktopPanel:hover {
+  background: var(--tint);
+}
+@media (max-width: 1010px) {
+  #desktopPanel {
+    left: 124px;
+  }
+}

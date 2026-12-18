@@ -8,12 +8,25 @@
     />
     <title>AI Work Hub Local</title>
     <link rel="stylesheet" href="app.css" />
+    <script defer src="project-colors.js"></script>
     <script defer src="ui.js"></script>
     <script defer src="finder.js"></script>
   </head>
   <body>
     <header>
       <button id="menu" aria-label="メニュー"></button>
+      <button
+        id="desktopPanel"
+        aria-label="作業状況を開く"
+        title="作業状況とミニ表示"
+      >
+        <img
+          width="17"
+          height="17"
+          alt=""
+          src="../node_modules/lucide-static/icons/layers.svg"
+        />
+      </button>
       <div class="windowTitle">AI Work Hub <span>Local</span></div>
       <div
         id="runningSummary"

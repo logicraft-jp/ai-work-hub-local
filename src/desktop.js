@@ -1,0 +1,304 @@
+"use strict";
+const app = document.getElementById("app");
+const error = document.getElementById("error");
+const mini = location.hash === "#mini";
+document.body.classList.toggle("mini", mini);
+let state;
+const icon = (name) =>
+  '<img width="15" height="15" alt="" src="../node_modules/lucide-static/icons/' +
+  name +
+  '.svg">';
+const dot = (item) =>
+  item?.projectId
+    ? '<i class="dot" data-project="' + esc(item.projectId) + '"></i>'
+    : "";
+function paint() {
+  for (const el of app.querySelectorAll(".dot")) {
+    try {
+      const color = colorHex(
+        localStorage.getItem(colorKey(el.dataset.project)),
+      );
+      if (isHex(color)) el.style.backgroundColor = color;
+    } catch {}
+  }
+}
+window.addEventListener("storage", paint);
+
+let generation = 0;
+const esc = (value) =>
+  String(value ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const time = (value) =>
+  value && Number.isFinite(Date.parse(value))
+    ? new Date(value).toLocaleString("ja-JP", {
+        ...(new Date(value).toDateString() === new Date().toDateString()
+          ? {}
+          : { month: "numeric", day: "numeric" }),
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "未観測";
+const picker = () =>
+  '<select aria-label="戻る作業を選ぶ"><option value="">自動で選ぶ</option>' +
+  state.choices
+    .map(
+      (c) =>
+        '<option value="' +
+        esc(c.key) +
+        '" ' +
+        (state.pin === c.key ? "selected" : "") +
+        ">" +
+        esc(c.project + " · " + c.title) +
+        "</option>",
+    )
+    .join("") +
+  "</select>";
+let runningOpen = false;
+function runningSummary() {
+  if (!state.running) {
+    runningOpen = false;
+    return "";
+  }
+  const counts = ["Codex", "Claude Code"]
+    .filter((ai) => state.runningByAI[ai])
+    .map((ai) => ai + " " + state.runningByAI[ai])
+    .join("　");
+  const items = state.rows
+    .filter((r) => r.status === "running")
+    .map(
+      (r) =>
+        '<li><div class="meta"><span>' +
+        dot(r) +
+        esc(r.project) +
+        " · " +
+        esc(r.ai) +
+        "</span><time>" +
+        time(r.time) +
+        '</time></div><div class="workTitle" title="' +
+        esc(r.title) +
+        '">' +
+        esc(r.title) +
+        "</div></li>",
+    )
+    .join("");
+  return (
+    '<section class="summary"><button type="button" data-op="running" aria-controls="runningList" aria-expanded="' +
+    runningOpen +
+    '">' +
+    icon("loader-circle") +
+    "<strong>処理中 " +
+    state.running +
+    "件</strong><span>" +
+    counts +
+    "</span>" +
+    icon("chevron-down") +
+    '</button><ul id="runningList" ' +
+    (runningOpen ? "" : "hidden") +
+    ">" +
+    items +
+    "</ul></section>"
+  );
+}
+function render() {
+  const focus = state.focus;
+
+  const title = esc(focus?.title || "戻る作業はありません");
+  const control =
+    '<label class="picker">' + icon("chevrons-up-down") + picker() + "</label>";
+  if (mini) {
+    const folded = innerHeight < 70;
+    app.innerHTML =
+      '<header><strong title="' +
+      title +
+      '">' +
+      icon("pin") +
+      (folded ? title : "戻る作業") +
+      "</strong>" +
+      control +
+      '<button data-op="fold" aria-label="' +
+      (folded ? "展開" : "折りたたむ") +
+      '">' +
+      icon(folded ? "chevron-down" : "chevron-up") +
+      '</button><button data-op="hideMini" aria-label="ミニ表示を閉じる">' +
+      icon("x") +
+      "</button></header>" +
+      (folded
+        ? ""
+        : '<div class="focus"><div class="title" title="' +
+          title +
+          '">' +
+          title +
+          "</div><span>" +
+          dot(focus) +
+          esc(
+            focus
+              ? focus.project + " · " + focus.source
+              : "タスクや次回メモを追加できます",
+          ) +
+          "</span></div>");
+    paint();
+    return;
+  }
+  let html =
+    '<header><span class="brand" aria-hidden="true">' +
+    icon("layers") +
+    '</span><strong>AI Work Hub</strong><button class="switch" data-op="toggleMini" aria-pressed="' +
+    state.mini +
+    '">ミニ表示</button><button data-op="close" aria-label="メニューを閉じる">' +
+    icon("x") +
+    "</button></header>";
+  html += runningSummary();
+  html +=
+    '<section class="focus">' +
+    control +
+    "<span>" +
+    icon("pin") +
+    " 戻る作業　" +
+    dot(focus) +
+    esc(focus?.project || "") +
+    '</span><div class="title" title="' +
+    title +
+    '">' +
+    title +
+    '</div></section><div class="feed">';
+  for (const [kind, label] of [
+    ["unread", "未読"],
+    ["waiting", "承認待ち"],
+  ]) {
+    const rows = state.rows.filter((r) => r.kind === kind);
+    if (!rows.length) continue;
+    html += '<section class="group"><h2>' + label + " " + rows.length + "</h2>";
+    for (const r of rows) {
+      html +=
+        '<article class="item">' +
+        (kind === "unread"
+          ? '<button type="button" class="sessionLink" data-op="openSession" data-id="' +
+            esc(r.id) +
+            '" data-revision="' +
+            r.statusRevision +
+            '" title="セッションの詳細を開く">' +
+            icon("chevron-right")
+          : "") +
+        '<div class="meta"><span>' +
+        dot(r) +
+        esc(r.project) +
+        " · " +
+        esc(r.ai) +
+        (kind === "unread"
+          ? " · " +
+            ({ running: "処理中", waiting: "承認待ち", observed: "返答あり" }[
+              r.status
+            ] || "状態変更")
+          : "") +
+        "</span><time>" +
+        time(r.time) +
+        '</time></div><div class="title">' +
+        esc(r.title) +
+        "</div>";
+      if (r.next)
+        html += '<div class="next">次回メモ　' + esc(r.next.title) + "</div>";
+      if (kind === "unread") html += "</button>";
+      html += '<div class="actions">';
+      if (r.next)
+        html +=
+          '<button data-op="pin" data-key="' +
+          esc(r.next.key) +
+          '" aria-pressed="' +
+          (state.pin === r.next.key) +
+          '">' +
+          icon("pin") +
+          (state.pin === r.next.key ? "固定を解除" : "次にする") +
+          "</button>";
+      if (kind === "unread")
+        html +=
+          '<button data-op="markRead" data-id="' +
+          esc(r.id) +
+          '">既読にする</button>';
+      if (r.status === "waiting")
+        html += '<span class="next">承認は元の会話で判断してください</span>';
+      html += "</div></article>";
+    }
+    html += "</section>";
+  }
+  if (!state.rows.length)
+    html +=
+      '<div class="empty">未読・承認待ち・処理中の作業はありません。</div>';
+  html +=
+    '</div><footer><button data-op="show">アプリを開く</button><span class="next">状態は最終受信に基づきます</span><button data-op="quit">終了</button></footer>';
+  const listScroll = document.getElementById("runningList")?.scrollTop || 0;
+  const restoreFocus = document.activeElement?.dataset.op === "running";
+  const scroll = app.querySelector(".feed")?.scrollTop || 0;
+  app.innerHTML = html;
+  app.querySelector(".feed").scrollTop = scroll;
+  const list = document.getElementById("runningList");
+  if (list) list.scrollTop = listScroll;
+  if (restoreFocus)
+    app.querySelector('[data-op="running"]')?.focus({ preventScroll: true });
+  paint();
+}
+async function call(op, args = {}) {
+  const version = ++generation;
+  try {
+    const result = await window.desktop.call(op, args);
+    if (version !== generation) return;
+    if (result) {
+      state = result;
+      render();
+    }
+    error.textContent = "";
+  } catch {
+    if (version === generation)
+      error.textContent = "操作できませんでした。もう一度お試しください。";
+  }
+}
+app.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-op]");
+  if (!button || !state) return;
+  const op = button.dataset.op;
+  if (op === "toggleMini" || op === "hideMini")
+    return call("mini", { enabled: op === "toggleMini" ? !state.mini : false });
+  if (op === "fold") return call("fold", { folded: innerHeight >= 70 });
+  if (op === "running") {
+    runningOpen = !runningOpen;
+    button.setAttribute("aria-expanded", String(runningOpen));
+    document.getElementById("runningList").hidden = !runningOpen;
+    return;
+  }
+  if (op === "pin")
+    return call("pin", {
+      key: state.pin === button.dataset.key ? null : button.dataset.key,
+    });
+  if (op === "openSession")
+    return call(op, {
+      id: button.dataset.id,
+      statusRevision: Number(button.dataset.revision),
+    });
+  if (op === "markRead") {
+    const row = state.rows.find((r) => r.id === button.dataset.id);
+    if (row)
+      return call("markRead", {
+        id: row.id,
+        statusRevision: row.statusRevision,
+      });
+    return;
+  }
+  return call(op);
+});
+app.addEventListener("change", (event) => {
+  if (event.target.matches("select"))
+    void call("pin", { key: event.target.value || null });
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !mini) void call("close");
+});
+if (mini)
+  window.addEventListener("resize", () => {
+    if (state) render();
+  });
+window.desktop.onChange(() => call("state"));
+void call("state");

@@ -21,3 +21,8 @@
 | UI-007 | Done | P1 | UI | tasks | 登録済みタスクの内容を編集する | UI-006 | [個票](tasks/UI-007_edit_tasks.md) |
 | UI-008 | Done | P1 | UI | tasks | タスクのドラッグ並べ替え | UI-007 | [個票](tasks/UI-008_task_order.md) |
 | UI-009 | Done | P1 | UI | tasks | 完了にしたタスクを末尾へ移動 | UI-008 | [個票](tasks/UI-009_done_last.md) |
+| UI-010 | Done | P1 | UI | desktop | メニューバー、戻る作業、前回からの変化 | None | [個票](tasks/UI-010_desktop.md) |
+| UI-011 | Done | P1 | UI | desktop | メニューバーとパネルで未読を優先 | UI-010 | [個票](tasks/UI-011_unread.md) |
+| UI-012 | Done | P1 | UI | desktop | メニューバーの未読行から本体詳細へ移動 | UI-011 | [個票](tasks/UI-012_jump.md) |
+| UI-013 | Done | P1 | UI | desktop | 処理中だけを上部に集約 | UI-012 | [個票](tasks/UI-013_running.md) |
+| UI-014 | Done | P1 | UI | sessions | ダブルタップで未読に戻す | UI-005 | [個票](tasks/UI-014_double_click.md) |
