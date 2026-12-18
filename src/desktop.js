@@ -104,46 +104,80 @@ function runningSummary() {
     "</ul></section>"
   );
 }
+let folded = false;
+let expanded;
+let requestedHeight;
+function miniItem(item) {
+  const pinned = state.pin === item.key;
+  const label = item.source.replace("のタスク", "");
+  return `<div class="miniItem">
+    <span class="kind" data-kind="${esc(label)}">${esc(label)}</span>
+    <div class="title" title="${esc(item.title)}">${esc(item.title)}</div>
+    ${pinned ? '<span aria-label="固定中" title="固定中">' + icon("pin") + "</span>" : ""}
+  </div>`;
+}
+function miniGroup(group, index) {
+  const key = group.projectId ?? "";
+  const multiple = group.items.length > 1;
+  const open = multiple && expanded.has(key);
+  const name = esc(group.project);
+  const heading = `${dot(group)}<strong title="${name}">${name}</strong><small>${group.items.length}件</small>`;
+  return `<section class="miniGroup">
+    ${
+      multiple
+        ? `<button class="projectHead" data-op="group" data-key="${esc(key)}" aria-expanded="${open}" aria-controls="items-${index}">${heading}${icon(open ? "chevron-down" : "chevron-right")}</button>`
+        : `<div class="projectHead">${heading}</div>`
+    }
+    ${miniItem(group.items[0])}
+    <div id="items-${index}">${open ? group.items.slice(1).map(miniItem).join("") : ""}</div>
+  </section>`;
+}
+function renderMini(control) {
+  const groups = state.groups;
+  if (!expanded && groups.length)
+    expanded = new Set([groups[0].projectId ?? ""]);
+  const scroll = app.querySelector(".miniList")?.scrollTop || 0;
+  const active = document.activeElement;
+  const count = groups.length + "プロジェクト · " + state.choices.length + "件";
+  app.innerHTML =
+    `<header>
+    <strong>${icon("layers")}戻る作業</strong>
+    <span class="miniCount">${count}</span>${control}
+    <button data-op="fold" aria-expanded="${!folded}" aria-label="${folded ? "展開" : "折りたたむ"}">${icon(folded ? "chevron-down" : "chevron-up")}</button>
+    <button data-op="hideMini" aria-label="ミニ表示を閉じる">${icon("x")}</button>
+    </header>` +
+    (folded
+      ? ""
+      : `<div class="miniList">
+      ${groups.length ? groups.map(miniGroup).join("") : '<div class="empty title">戻る作業はありません</div>'}
+    </div>`);
+  paint();
+  const list = app.querySelector(".miniList");
+  if (list) list.scrollTop = scroll;
+  const restore = [...app.querySelectorAll("button, select")].find(
+    (el) =>
+      el.tagName === active.tagName &&
+      el.dataset.op === active.dataset.op &&
+      el.dataset.key === active.dataset.key,
+  );
+  restore?.focus({ preventScroll: true });
+  const height =
+    app.querySelector("header").offsetHeight + (list?.scrollHeight || 0);
+  if (height !== requestedHeight) {
+    requestedHeight = height;
+    window.desktop.call("fold", { folded, height }).catch(() => {
+      requestedHeight = undefined;
+      error.textContent = "ミニ表示の高さを調整できませんでした。";
+    });
+  }
+}
 function render() {
   const focus = state.focus;
 
   const title = esc(focus?.title || "戻る作業はありません");
   const control =
     '<label class="picker">' + icon("chevrons-up-down") + picker() + "</label>";
-  if (mini) {
-    const folded = innerHeight < 70;
-    app.innerHTML =
-      '<header><strong title="' +
-      title +
-      '">' +
-      icon("pin") +
-      (folded ? title : "戻る作業") +
-      "</strong>" +
-      control +
-      '<button data-op="fold" aria-label="' +
-      (folded ? "展開" : "折りたたむ") +
-      '">' +
-      icon(folded ? "chevron-down" : "chevron-up") +
-      '</button><button data-op="hideMini" aria-label="ミニ表示を閉じる">' +
-      icon("x") +
-      "</button></header>" +
-      (folded
-        ? ""
-        : '<div class="focus"><div class="title" title="' +
-          title +
-          '">' +
-          title +
-          "</div><span>" +
-          dot(focus) +
-          esc(
-            focus
-              ? focus.project + " · " + focus.source
-              : "タスクや次回メモを追加できます",
-          ) +
-          "</span></div>");
-    paint();
-    return;
-  }
+  if (mini) return renderMini(control);
   let html =
     '<header><span class="brand" aria-hidden="true">' +
     icon("layers") +
@@ -262,7 +296,16 @@ app.addEventListener("click", (event) => {
   const op = button.dataset.op;
   if (op === "toggleMini" || op === "hideMini")
     return call("mini", { enabled: op === "toggleMini" ? !state.mini : false });
-  if (op === "fold") return call("fold", { folded: innerHeight >= 70 });
+  if (op === "fold") {
+    folded = !folded;
+    return render();
+  }
+  if (op === "group") {
+    const key = button.dataset.key;
+    if (expanded.has(key)) expanded.delete(key);
+    else expanded.add(key);
+    return render();
+  }
   if (op === "running") {
     runningOpen = !runningOpen;
     button.setAttribute("aria-expanded", String(runningOpen));
@@ -296,9 +339,5 @@ app.addEventListener("change", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !mini) void call("close");
 });
-if (mini)
-  window.addEventListener("resize", () => {
-    if (state) render();
-  });
 window.desktop.onChange(() => call("state"));
 void call("state");

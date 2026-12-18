@@ -149,3 +149,61 @@ test("未読だけを強調し、既読の要確認は含めない", () => {
     assert.equal(state.running, Number(status === "running"));
   }
 });
+test("全プロジェクトを優先度と既存順でまとめ、固定しても他を残す", () => {
+  const data = fixture();
+  data.projects[1].name = data.projects[0].name;
+  data.tasks = [
+    { id: "q-todo", projectId: "q", title: "別の未着手", status: "todo" },
+    { id: "p-todo", projectId: "p", title: "未着手", status: "todo" },
+    { id: "u", projectId: null, title: "未分類", status: "doing" },
+    { id: "p-doing", projectId: "p", title: "進行中", status: "doing" },
+    { id: "p-doing2", projectId: "p", title: "進行中2", status: "doing" },
+    { id: "done", projectId: "q", title: "完了", status: "done" },
+  ];
+  data.sessions[0].nextItems = [{ id: "n", text: "次回" }];
+  const original = projectDesktop(data, config).state;
+  assert.deepEqual(
+    original.groups.map((g) => g.projectId),
+    [null, "p", "q"],
+  );
+  assert.deepEqual(
+    original.groups[1].items.map((c) => c.key),
+    ["task:p-doing", "task:p-doing2", "next:s:n", "task:p-todo"],
+  );
+  assert.equal(original.groups[0].project, "未分類");
+  const pinned = projectDesktop(data, config, { pin: "task:q-todo" }).state;
+  assert.equal(pinned.focus.key, "task:q-todo");
+  assert.deepEqual(
+    pinned.groups.map((g) => g.projectId),
+    ["q", null, "p"],
+  );
+  assert.deepEqual(pinned.choices, original.choices);
+  assert.equal(
+    pinned.groups.flatMap((g) => g.items).length,
+    original.choices.length,
+  );
+  assert.equal(pinned.groups[0].project, pinned.groups[2].project);
+});
+test("未着手も自動選択し、停止と完了と対象消滅を反映する", () => {
+  const data = fixture();
+  data.tasks = [
+    { id: "a", projectId: "p", title: "停止する仕事", status: "todo" },
+    { id: "b", projectId: null, title: "未分類", status: "todo" },
+  ];
+  assert.equal(projectDesktop(data, config).state.focus.key, "task:a");
+  const paused = projectDesktop(
+    data,
+    { ...config, paused: ["p"] },
+    { pin: "task:a" },
+  ).state;
+  assert.equal(paused.pin, null);
+  assert.equal(paused.focus.key, "task:b");
+  assert.deepEqual(
+    paused.groups.map((g) => g.projectId),
+    [null],
+  );
+  data.tasks[1].status = "done";
+  const empty = projectDesktop(data, { ...config, paused: ["p"] }).state;
+  assert.deepEqual(empty.groups, []);
+  assert.equal(empty.focus, null);
+});

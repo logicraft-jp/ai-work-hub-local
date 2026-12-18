@@ -86,7 +86,7 @@ function createDesktop({ dir, db, show, showSession, changed }) {
         ? screen.getDisplayMatching(anchor)
         : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     ).workArea;
-    const width = Math.min(area.width, mini ? 280 : 380),
+    const width = Math.min(area.width, mini ? 356 : 380),
       height = Math.min(area.height, mini ? 108 : 540);
     const x =
       mini || !anchor?.width
@@ -200,11 +200,20 @@ function createDesktop({ dir, db, show, showSession, changed }) {
       e.senderFrame.url !== page + "#" + kind
     )
       throw Error("拒否");
+    if (op === "fold") {
+      const { folded, height = 108 } = args;
+      if (
+        kind !== "mini" ||
+        typeof folded !== "boolean" ||
+        !Number.isSafeInteger(height) ||
+        height < 1
+      )
+        throw Error("拒否");
+      resizeMini(folded ? 40 : Math.max(80, height));
+      return;
+    }
     const { state } = read();
-    if (
-      kind === "mini" &&
-      !["state", "pin", "mini", "show", "fold"].includes(op)
-    )
+    if (kind === "mini" && !["state", "pin", "mini", "show"].includes(op))
       throw Error("拒否");
     switch (op) {
       case "state":
@@ -239,16 +248,6 @@ function createDesktop({ dir, db, show, showSession, changed }) {
         changed();
         break;
       }
-      case "fold": {
-        const w = windows.get("mini");
-        if (kind !== "mini" || typeof args.folded !== "boolean")
-          throw Error("拒否");
-        const b = w.getBounds();
-        const height = args.folded ? 40 : 108;
-        w.setBounds({ ...b, height });
-        fit();
-        break;
-      }
       case "show":
         windows.get("panel")?.hide();
         show();
@@ -262,9 +261,24 @@ function createDesktop({ dir, db, show, showSession, changed }) {
       default:
         throw Error("拒否");
     }
-    if (op !== "state" && op !== "fold") schedule();
+    if (op !== "state") schedule();
     return op === "state" ? state : read().state;
   });
+  let miniHeight = 108;
+  function resizeMini(requested) {
+    miniHeight = requested;
+    const w = windows.get("mini");
+    const b = w.getBounds();
+    const area = screen.getDisplayMatching(b).workArea;
+    const height = Math.min(requested, 480, area.height);
+    // Keep the nearest edge stationary, including on a secondary display.
+    const bottom = area.y + area.height;
+    const y =
+      b.y - area.y > bottom - b.y - b.height ? b.y + b.height - height : b.y;
+    const top = Math.max(area.y, Math.min(y, bottom - height));
+    if (height !== b.height || top !== b.y)
+      w.setBounds({ ...b, height, y: top });
+  }
   function fit() {
     const w = windows.get("mini");
     if (
@@ -280,6 +294,7 @@ function createDesktop({ dir, db, show, showSession, changed }) {
       })
     )
       position(w, "mini");
+    if (w) resizeMini(miniHeight);
   }
   screen.on("display-removed", fit);
   screen.on("display-metrics-changed", fit);

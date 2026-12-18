@@ -57,11 +57,24 @@ function projectDesktop(snapshot, config, prefs = {}) {
       });
   const byKey = new Map(choices.map((c) => [c.key, c]));
   const pin = byKey.has(prefs.pin) ? prefs.pin : null;
-  const focus =
-    byKey.get(pin) ||
-    choices.find((c) => c.source === "進行中のタスク") ||
-    choices.find((c) => c.source === "次回メモ") ||
-    null;
+  const priority = (choice) =>
+    choice.key === pin
+      ? 0
+      : choice.source === "進行中のタスク"
+        ? 1
+        : choice.source === "次回メモ"
+          ? 2
+          : 3;
+  const ordered = [...choices].sort((a, b) => priority(a) - priority(b));
+  const grouped = new Map();
+  for (const choice of ordered) {
+    const id = choice.projectId ?? null;
+    if (!grouped.has(id))
+      grouped.set(id, { projectId: id, project: choice.project, items: [] });
+    grouped.get(id).items.push(choice);
+  }
+  const groups = [...grouped.values()];
+  const focus = ordered[0] || null;
   const rows = sessions
     .map((s) => {
       const kind = s.unread
@@ -106,6 +119,7 @@ function projectDesktop(snapshot, config, prefs = {}) {
       pin,
       focus,
       choices,
+      groups,
       rows,
       runningByAI,
       running,

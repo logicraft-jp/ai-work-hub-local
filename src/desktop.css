@@ -195,14 +195,6 @@ footer button:last-child {
 .mini select {
   -webkit-app-region: no-drag;
 }
-.mini .focus {
-  padding: 0 12px 4px;
-  border: 0;
-}
-.mini .title {
-  line-height: 1.3;
-  margin: 1px 0;
-}
 .focus > span {
   display: block;
   white-space: nowrap;
@@ -304,12 +296,90 @@ img {
 .mini header button {
   padding: 5px;
 }
-.mini .focus > span {
-  font-size: 12px;
-  margin-top: 4px;
+.mini header {
+  height: 40px;
 }
-.mini .title {
-  font-size: 15px;
+.mini header strong {
+  min-width: 0;
+}
+.miniCount,
+.projectHead small {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.miniCount {
+  margin-right: 6px;
+}
+.miniList {
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  background: light-dark(#fff, #20222e);
+}
+.miniGroup {
+  border-top: 1px solid var(--line);
+  padding: 3px 0 8px;
+}
+.projectHead {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  padding: 7px 14px;
+  gap: 8px;
+  border-radius: 0;
+}
+.projectHead:focus-visible {
+  outline-offset: -3px;
+}
+.projectHead strong {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.projectHead .dot {
+  flex: none;
+  margin: 0 3px;
+  background: var(--accent);
+}
+div.projectHead {
+  padding-right: 37px;
+}
+.miniItem {
+  display: flex;
+  align-items: baseline;
+  padding: 3px 14px 3px 36px;
+  gap: 8px;
+}
+.miniItem .title {
+  font-size: 13px;
+  font-weight: 400;
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.miniItem .kind {
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--line);
+  border-radius: 5px;
+  padding: 2px 4px;
+  min-width: 55px;
+  text-align: center;
+}
+.kind[data-kind="進行中"] {
+  color: light-dark(#006849, #89ebc6);
+  background: light-dark(#e1f5ed, #173e35);
+}
+.kind[data-kind="次回メモ"] {
+  color: var(--accent);
+  background: var(--tint);
 }
 .focus .title {
   display: -webkit-box;

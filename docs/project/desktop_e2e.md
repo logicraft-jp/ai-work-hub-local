@@ -11,6 +11,7 @@ Electron の UI、保存結果、収集結果の表示を変更するタスク�
 
 | 対象 | コマンド | 主な確認 |
 | --- | --- | --- |
+| ミニ表示 | `node scripts/mini-e2e.cjs` | プロジェクト別の件数、未着手、個別・全体の開閉、固定、スクロール、サイズ指定の検証 |
 | 常駐表示 | `node scripts/desktop-e2e.cjs` | 処理中の集計と開閉、競合時の保護、固定、折りたたみ、再起動、収集停止・再開、IPC |
 | Codex の履歴確認 | `node scripts/pending-e2e.cjs` | 既存・新規の保留、件数、任意表示、履歴取得後の復帰 |
 | 基本操作、Hook、オフライン | `node scripts/offline.cjs` | 合成 Hook の保存と表示、ネットワークを遮断した画面操作 |

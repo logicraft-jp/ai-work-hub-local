@@ -26,3 +26,4 @@
 | UI-012 | Done | P1 | UI | desktop | メニューバーの未読行から本体詳細へ移動 | UI-011 | [個票](tasks/UI-012_jump.md) |
 | UI-013 | Done | P1 | UI | desktop | 処理中だけを上部に集約 | UI-012 | [個票](tasks/UI-013_running.md) |
 | UI-014 | Done | P1 | UI | sessions | ダブルタップで未読に戻す | UI-005 | [個票](tasks/UI-014_double_click.md) |
+| UI-015 | Done | P1 | UI | desktop | ミニ表示をプロジェクト別に集約 | UI-013 | [個票](tasks/UI-015_mini_groups.md) |

@@ -209,7 +209,9 @@ async function run() {
     const mini = app.windows().find((p) => p.url().endsWith("#mini"));
     await mini.screenshot({ path: path.join(root, "mini.png") });
 
-    await expect(mini.locator(".title")).toHaveText("離島の送料を確認する");
+    await expect(mini.locator(".title").first()).toHaveText(
+      "離島の送料を確認する",
+    );
     await assert.rejects(
       call(mini, "markRead", {
         id: reply.id,
@@ -221,7 +223,7 @@ async function run() {
     await expect(mini.getByRole("button", { name: "展開" })).toBeVisible();
     await mini.screenshot({ path: path.join(root, "fold.png") });
     await mini.locator("[data-op=fold]").click({ timeout: 4000 });
-    await expect(mini.locator(".title")).toBeVisible();
+    await expect(mini.locator(".title").first()).toBeVisible();
     await app.close();
     ({ main, panel } = await launch());
     assert.equal((await state(panel)).mini, true);
@@ -251,7 +253,7 @@ async function run() {
 
     await expect.poll(async () => (await state(panel)).focus).toBeNull();
     const restoredMini = app.windows().find((p) => p.url().endsWith("#mini"));
-    await expect(restoredMini.locator(".title")).toHaveText(
+    await expect(restoredMini.locator(".empty.title")).toHaveText(
       "戻る作業はありません",
     );
     await main.close();
@@ -267,7 +269,7 @@ async function run() {
       if (panelWindow.isVisible()) throw Error("メニューを閉じられません");
     });
     discovery.save(dir, { mode: "registered", paused: [] });
-    await expect(restoredMini.locator(".title")).toHaveText(
+    await expect(restoredMini.locator(".miniItem .title").first()).toHaveText(
       "注文メールの件名を直す",
     );
     const openTray = async () => {
