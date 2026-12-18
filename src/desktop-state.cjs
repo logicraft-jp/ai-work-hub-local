@@ -120,6 +120,9 @@ function projectDesktop(snapshot, config, prefs = {}) {
       focus,
       choices,
       groups,
+      projectOptions: snapshot.projects
+        .filter((p) => active(p.id))
+        .map(({ id, name }) => ({ projectId: id, project: name })),
       rows,
       runningByAI,
       running,

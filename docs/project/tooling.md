@@ -22,6 +22,7 @@
 | 単体テスト | `npm test` | available | `node --test test/*.test.cjs`。下記の匿名環境で実行する |
 | ビルド | `npm run build` | available | macOS、Xcode Command Line Tools、Swift、iconutil、codesign が必要。`dist/` に簡易署名したアプリを出力する |
 | desktop smoke | `node scripts/offline.cjs` | available | ビルド済みアプリが必要。詳細は `desktop_e2e.md` |
+| 戻る作業 | `node scripts/panel-e2e.cjs` | available | 単一・複数、検索、空状態、固定、スクロール |
 | 常駐表示 | `node scripts/desktop-e2e.cjs` | available | ビルド後に匿名の DB で常駐画面と IPC を確認 |
 | セッション一覧 E2E | `node scripts/grouping-e2e.cjs` | available | 匿名の一時 DB で確認 |
 | プロジェクト色 E2E | `node scripts/project-colors-e2e.cjs` | available | 匿名の2プロジェクトで確認 |

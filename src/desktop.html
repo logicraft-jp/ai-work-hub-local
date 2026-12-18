@@ -10,6 +10,19 @@
   <link rel="stylesheet" href="desktop.css" />
   <body>
     <main id="app"></main>
+    <dialog id="switcher" aria-labelledby="switchTitle">
+      <div class="returnHeading">
+        <strong id="switchTitle">プロジェクトを切り替え</strong>
+        <button aria-label="閉じる">✕</button>
+      </div>
+      <input
+        type="search"
+        autofocus
+        placeholder="プロジェクト名で検索"
+        aria-label="プロジェクト名で検索"
+      />
+      <div class="results"></div>
+    </dialog>
     <output id="error" role="alert"></output>
     <script src="project-colors.js"></script>
     <script src="desktop.js"></script>

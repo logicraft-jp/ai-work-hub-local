@@ -37,3 +37,5 @@ UI-009 は task で done に遷移する時（done での新規登録を含む�
 UI-012 パネル専用 openSession({id,statusRevision}) は未読行と版を照合し、本体の hub.onSession へ対象だけ通知する。対象外・古い版は拒否する。
 
 UI-015 では state.groups は {projectId, project, items} の配列。items は並べ替えた既存候補。ミニ専用 fold は展開時に内容の高さ height（正の整数）を指定可能。画面内の上限で制限する。
+
+UI-016 で desktop の state に projectOptions（収集中の登録先の projectId と project の配列）を追加する。表示先の選択と検索はパネル内のみ。固定には既存の pin を使う。

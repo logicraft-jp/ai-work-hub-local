@@ -207,3 +207,10 @@ test("未着手も自動選択し、停止と完了と対象消滅を反映す�
   assert.deepEqual(empty.groups, []);
   assert.equal(empty.focus, null);
 });
+
+test("切り替えは作業のない登録先を含め、停止中・未設定を除外する", () => {
+  const data = fixture();
+  const { state } = projectDesktop(data, { ...config, paused: ["q"] });
+  assert.deepEqual(state.projectOptions, [{ projectId: "p", project: "見本" }]);
+  assert.deepEqual(projectDesktop(data, {}).state.projectOptions, []);
+});

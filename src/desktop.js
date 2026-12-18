@@ -13,7 +13,7 @@ const dot = (item) =>
     ? '<i class="dot" data-project="' + esc(item.projectId) + '"></i>'
     : "";
 function paint() {
-  for (const el of app.querySelectorAll(".dot")) {
+  for (const el of document.querySelectorAll(".dot")) {
     try {
       const color = colorHex(
         localStorage.getItem(colorKey(el.dataset.project)),
@@ -171,13 +171,133 @@ function renderMini(control) {
     });
   }
 }
+// Browsing a project is local to this panel. Only explicit pins update preferences.
+let selectedProject;
+let selectedEmpty = false;
+let showAllWork = false;
+const switcher = document.getElementById("switcher");
+const search = switcher.querySelector("input");
+const results = switcher.querySelector(".results");
+const projectKey = (g) => g.projectId ?? "";
+function panelGroups() {
+  const groups = [...state.groups];
+  const empty = state.projectOptions.find(
+    (p) => projectKey(p) === selectedProject,
+  );
+  if (groups.some((g) => projectKey(g) === selectedProject))
+    selectedEmpty = false;
+  if (empty && selectedEmpty) groups.push({ ...empty, items: [] });
+  if (!groups.some((g) => projectKey(g) === selectedProject))
+    selectedProject = groups.length ? projectKey(groups[0]) : undefined;
+  return groups;
+}
+function workButton(item) {
+  const pinned = state.pin === item.key;
+  const action = pinned ? "固定を解除" : "次にする";
+  const kind = esc(item.source.replace("のタスク", ""));
+  return `<button class="miniItem" data-op="workPin" data-key="${esc(item.key)}" aria-pressed="${pinned}" title="${esc(item.title)} · ${action}" aria-label="${action}：${esc(item.title)}">
+    <span class="kind" data-kind="${kind}">${kind}</span>
+    <span class="title">${esc(item.title)}</span>${icon("pin")}
+  </button>`;
+}
+function projectRow(group, multiple) {
+  const key = projectKey(group);
+  const open = selectedProject === key;
+  const canFold = multiple && group.items.length > 2;
+  const items = canFold && !showAllWork ? group.items.slice(0, 2) : group.items;
+  const name = esc(group.project);
+  const preview = esc(group.items[0]?.title || "戻る作業はありません");
+  return `<section class="returnGroup ${open ? "selected" : ""}">
+    <button data-op="project" data-key="${esc(key)}" aria-expanded="${open}">
+      <span class="projectHead">${dot(group)}<strong title="${name}">${name}</strong>
+      <small>${group.items.length}件</small>${icon(open ? "check" : "chevron-right")}</span>
+      ${open && group.items.length ? "" : `<span class="preview" title="${preview}">${preview}</span>`}
+    </button>
+    ${open ? items.map(workButton).join("") : ""}
+    ${open && canFold ? `<button data-op="moreWork" aria-expanded="${showAllWork}">${showAllWork ? "折りたたむ" : "あと" + (group.items.length - 2) + "件を表示"} ${icon(showAllWork ? "chevron-up" : "chevron-down")}</button>` : ""}
+  </section>`;
+}
+function returnWork() {
+  const groups = panelGroups();
+  return `<section class="returnWork">
+    <div class="returnHeading">${icon("pin")}<strong>戻る作業</strong>
+    <small>${groups.length}プロジェクト</small>
+    <button data-op="switchProject" aria-haspopup="dialog">切り替え ${icon("chevron-down")}</button></div>
+    <div class="returnList">${groups.map((g) => projectRow(g, groups.length > 1)).join("") || '<div class="empty">戻る作業はありません</div>'}</div>
+  </section>`;
+}
+function selectProject(key) {
+  showAllWork = false;
+  selectedProject = key;
+  selectedEmpty = !state.groups.some((g) => projectKey(g) === key);
+  render();
+  const button = app.querySelector(".selected [data-op=project]");
+  button?.focus({ preventScroll: true });
+  const group = button?.closest(".returnGroup");
+  const list = app.querySelector(".returnList");
+  if (group && group.offsetHeight > list.clientHeight)
+    button.scrollIntoView({ block: "start" });
+  else group?.scrollIntoView({ block: "nearest" });
+}
+let lastResults;
+function updateResults() {
+  const normalize = (value) => value.normalize("NFKC").toLowerCase().trim();
+  const query = normalize(search.value);
+  const occupied = new Set(state.groups.map(projectKey));
+  const choices = [
+    ...state.groups,
+    ...state.projectOptions.filter((p) => !occupied.has(projectKey(p))),
+  ];
+  const active = document.activeElement?.dataset.projectId;
+  const html =
+    choices
+      .filter((p) => normalize(p.project).includes(query))
+      .map(
+        (p) =>
+          `<button class="projectHead" data-project-id="${esc(projectKey(p))}">
+    ${dot(p)}<strong title="${esc(p.project)}">${esc(p.project)}</strong>
+    <small>${p.items ? p.items.length + "件" : "戻る作業なし"}</small>
+    ${projectKey(p) === selectedProject ? icon("check") : ""}</button>`,
+      )
+      .join("") || '<div class="empty">該当するプロジェクトはありません</div>';
+  if (lastResults !== html) {
+    lastResults = html;
+    results.innerHTML = html;
+    if (active !== undefined)
+      (
+        [...results.children].find((b) => b.dataset.projectId === active) ||
+        search
+      ).focus();
+  }
+  paint();
+}
+search.addEventListener("input", updateResults);
+search.addEventListener("keydown", (event) => {
+  if (event.isComposing) return;
+  const first = results.querySelector("button");
+  if (event.key === "Enter") first?.click();
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    first?.focus();
+  }
+});
+switcher.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (button || event.target === switcher) switcher.close();
+  if (button?.dataset.projectId !== undefined)
+    selectProject(button.dataset.projectId);
+});
+window.addEventListener("blur", () => switcher.close());
 function render() {
-  const focus = state.focus;
-
-  const title = esc(focus?.title || "戻る作業はありません");
-  const control =
-    '<label class="picker">' + icon("chevrons-up-down") + picker() + "</label>";
-  if (mini) return renderMini(control);
+  if (mini)
+    return renderMini(
+      '<label class="picker">' +
+        icon("chevrons-up-down") +
+        picker() +
+        "</label>",
+    );
+  const workScroll = app.querySelector(".returnList")?.scrollTop || 0;
+  const active = document.activeElement;
   let html =
     '<header><span class="brand" aria-hidden="true">' +
     icon("layers") +
@@ -187,19 +307,7 @@ function render() {
     icon("x") +
     "</button></header>";
   html += runningSummary();
-  html +=
-    '<section class="focus">' +
-    control +
-    "<span>" +
-    icon("pin") +
-    " 戻る作業　" +
-    dot(focus) +
-    esc(focus?.project || "") +
-    '</span><div class="title" title="' +
-    title +
-    '">' +
-    title +
-    '</div></section><div class="feed">';
+  html += returnWork() + '<div class="feed">';
   for (const [kind, label] of [
     ["unread", "未読"],
     ["waiting", "承認待ち"],
@@ -269,6 +377,16 @@ function render() {
   const scroll = app.querySelector(".feed")?.scrollTop || 0;
   app.innerHTML = html;
   app.querySelector(".feed").scrollTop = scroll;
+  app.querySelector(".returnList").scrollTop = workScroll;
+  if (switcher.open) updateResults();
+  else if (active.closest(".returnWork"))
+    [...app.querySelectorAll(".returnWork button")]
+      .find(
+        (b) =>
+          b.dataset.op === active.dataset.op &&
+          b.dataset.key === active.dataset.key,
+      )
+      ?.focus({ preventScroll: true });
   const list = document.getElementById("runningList");
   if (list) list.scrollTop = listScroll;
   if (restoreFocus)
@@ -312,7 +430,25 @@ app.addEventListener("click", (event) => {
     document.getElementById("runningList").hidden = !runningOpen;
     return;
   }
-  if (op === "pin")
+  if (op === "moreWork") {
+    showAllWork = !showAllWork;
+    render();
+    const target = showAllWork
+      ? app.querySelectorAll(".selected .miniItem")[2]
+      : app.querySelector(".selected [data-op=project]");
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  if (op === "project") return selectProject(button.dataset.key);
+  if (op === "switchProject") {
+    search.value = "";
+    updateResults();
+    switcher.showModal();
+    results.scrollTop = 0;
+    return;
+  }
+  if (op === "pin" || op === "workPin")
     return call("pin", {
       key: state.pin === button.dataset.key ? null : button.dataset.key,
     });
@@ -337,7 +473,7 @@ app.addEventListener("change", (event) => {
     void call("pin", { key: event.target.value || null });
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !mini) void call("close");
+  if (event.key === "Escape" && !mini && !switcher.open) void call("close");
 });
 window.desktop.onChange(() => call("state"));
 void call("state");
