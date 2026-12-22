@@ -1,6 +1,7 @@
 "use strict";
 const {
   Tray,
+  clipboard,
   nativeImage,
   BrowserWindow,
   ipcMain,
@@ -225,10 +226,24 @@ function createDesktop({ dir, db, show, showSession, changed }) {
     const { state } = read();
     if (
       kind === "mini" &&
-      !["state", "pin", "mini", "show", "taskStatus"].includes(op)
+      !["state", "pin", "mini", "show", "taskStatus", "copyTitle"].includes(op)
     )
       throw Error("拒否");
     switch (op) {
+      case "copyTitle": {
+        const { text } = args;
+        if (
+          typeof text !== "string" ||
+          !text ||
+          !(
+            state.choices.some((item) => item.title === text) ||
+            (kind === "panel" && state.rows.some((row) => row.title === text))
+          )
+        )
+          throw Error("対象外です");
+        clipboard.writeText(text);
+        return;
+      }
       case "state":
         break;
       case "taskStatus": {

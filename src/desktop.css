@@ -543,7 +543,7 @@ header strong img,
 }
 .unread .item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 8px;
   margin: 0;
@@ -580,4 +580,52 @@ header strong img,
 .unread .actions .next {
   max-width: 96px;
   font-size: 11px;
+}
+
+/* Copy controls remain separate from navigation and pin buttons. */
+.miniItem > .titleCopy {
+  align-self: center;
+  flex: none;
+}
+.copyWorkRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.copyWorkRow > .miniItem {
+  flex: 1;
+  min-width: 0;
+}
+.copyWorkRow > .titleCopy {
+  flex: none;
+  margin-right: 8px;
+}
+.waiting .item {
+  position: relative;
+  padding-right: 30px;
+}
+.waiting .item > .titleCopy {
+  position: absolute;
+  right: 0;
+  top: 20px;
+}
+.summary li {
+  position: relative;
+  padding-right: 30px;
+}
+.summary li > .titleCopy {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+.returnGroup:has(> .titleCopy) {
+  position: relative;
+}
+.returnGroup:has(> .titleCopy) .preview {
+  padding-right: 40px;
+}
+.returnGroup > .titleCopy {
+  position: absolute;
+  bottom: 4px;
+  right: 8px;
 }

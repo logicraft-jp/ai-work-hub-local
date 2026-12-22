@@ -1,0 +1,42 @@
+button.titleCopy {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+button.titleCopy:is(:hover, :focus-visible, .copied) {
+  background: var(--tint);
+}
+.titleCopy::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: url("../node_modules/lucide-static/icons/copy.svg") center / contain
+    no-repeat;
+}
+.titleCopy.copied::before {
+  mask-image: url("../node_modules/lucide-static/icons/check.svg");
+}
+#titleCopyStatus {
+  position: fixed;
+  pointer-events: none;
+  bottom: 0;
+  left: 0;
+  clip-path: inset(100%);
+}
+#titleCopyStatus.failed {
+  clip-path: none;
+  z-index: 100;
+  padding: 5px 10px;
+  background: #902334;
+  color: white;
+}

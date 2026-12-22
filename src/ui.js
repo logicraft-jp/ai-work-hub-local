@@ -12,25 +12,6 @@ const icon = (name) =>
 const btn = (action, label, i = "", cls = "", id = "") =>
   `<button data-action="${action}" data-id="${esc(id)}" class="${cls}">${i ? icon(i) : ""}${label}</button>`;
 const ai = (p) => (p === "codex" ? "Codex" : "Claude Code");
-const label = (s) => {
-  if (s.displayName || s.title) return s.displayName || s.title;
-  const folder =
-    s.folder.split(/[\\/]/).filter(Boolean).at(-1) || "作業フォルダ";
-  const time = s.sourceUpdatedAt || s.lastObservedAt;
-  return (
-    folder +
-    " · " +
-    (time
-      ? new Date(time).toLocaleString("ja-JP", {
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-        })
-      : "日時不明")
-  );
-};
 const expandedChildren = new Set();
 let showExec = false;
 let showPendingCodex = false;
@@ -567,7 +548,7 @@ function unreadDot(s) {
   return s.unread ? '<span class="unreadDot" aria-hidden="true"></span>' : "";
 }
 function nextRow(s) {
-  return `<div class="memoGroup ${s.id === selected ? "current" : ""}">${btn("session", `${unreadDot(s)}${unreadBadge(s)}<b>${esc(label(s))}</b><div>${ai(s.provider)} · ${projectLabel(s.projectId)}</div>${s.status === "running" ? runningBadge(s) : ""}`, "", "session", s.id)}${checklist(s)}</div>`;
+  return `<div class="memoGroup ${s.id === selected ? "current" : ""}"><div class="memoSessionTitle">${btn("session", `${unreadDot(s)}${unreadBadge(s)}<b>${esc(label(s))}</b><div>${ai(s.provider)} · ${projectLabel(s.projectId)}</div>${s.status === "running" ? runningBadge(s) : ""}`, "", "session", s.id)}${titleCopyButton(label(s))}</div>${checklist(s)}</div>`;
 }
 function noteEditor(s) {
   return `<div class="line wrap memoTitle"><strong>次回メモ</strong><span class="spacer"></span>${historyLink(s.id)}${btn("addNext", "追加", "plus", "accent", s.id)}</div>
@@ -631,7 +612,7 @@ function sessionRow(s) {
                 ? "（親子関係を確認できません）"
                 : "")
         : "";
-  return `<div class="sessionTree depth-${Math.min(s.treeDepth || 0, 4)}"><div class="row ${s.id === selected ? "current" : ""}"><input aria-label="${esc(label(s))}を選択" type="checkbox" data-mark="${s.id}" ${marks.has(s.id) ? "checked" : ""}>${btn("session", `${unreadBadge(s)}<b>${esc(label(s))}</b><div>${ai(s.provider)}　·　${projectLabel(s.projectId)}${type}</div><div class="line sessionStatus">${badge(s)}<time>${when(s.lastObservedAt || s.sourceUpdatedAt)}${unreadDot(s)}</time></div>`, "", "session", s.id)}</div>${nested}</div>`;
+  return `<div class="sessionTree depth-${Math.min(s.treeDepth || 0, 4)}"><div class="row ${s.id === selected ? "current" : ""}"><input aria-label="${esc(label(s))}を選択" type="checkbox" data-mark="${s.id}" ${marks.has(s.id) ? "checked" : ""}>${btn("session", `${unreadBadge(s)}<b>${esc(label(s))}</b><div>${ai(s.provider)}　·　${projectLabel(s.projectId)}${type}</div><div class="line sessionStatus">${badge(s)}<time>${when(s.lastObservedAt || s.sourceUpdatedAt)}${unreadDot(s)}</time></div>`, "", "session", s.id)}${titleCopyButton(label(s))}</div>${nested}</div>`;
 }
 function list(items) {
   const heading = nav.find((n) => n[0] === view)?.[1] || project(view);
@@ -854,7 +835,7 @@ function taskList(s) {
           )
           .join(
             "",
-          )}</select><div class="${t.status === "done" ? "done" : ""}"><span class="taskTitle">${esc(t.title)}</span><small>${projectLabel(t.projectId)}${s && s.projectId !== t.projectId ? " · 所属が異なります" : ""}</small></div>${!s && t.sessionId ? btn("related", esc(label(find(t.sessionId))), "", "link", t.sessionId) : ""}${btn("editTask", "編集", "", "", t.id)}${btn("deleteTask", "削除", "", "danger", t.id)}</div>`,
+          )}</select><div class="${t.status === "done" ? "done" : ""}"><span class="taskTitle">${esc(t.title)}</span><small>${projectLabel(t.projectId)}${s && s.projectId !== t.projectId ? " · 所属が異なります" : ""}</small></div>${titleCopyButton(t.title)}${!s && t.sessionId ? btn("related", esc(label(find(t.sessionId))), "", "link", t.sessionId) : ""}${btn("editTask", "編集", "", "", t.id)}${btn("deleteTask", "削除", "", "danger", t.id)}</div>`,
     )
     .join("")}`;
 }
@@ -863,7 +844,7 @@ function panel(s) {
     return '<article class="empty">セッションを選択してください</article>';
   const d = drafts.get(s.id) || s.notes;
   return `<article class="scroll"><div class="line top wrap">${btn("back", "一覧", "arrow-left", "back")}${badge(s)}${s.unread ? btn("markRead", "既読にする", "mail-open", "subtle") : ""}<span class="spacer"></span>${s.namespace === s.provider ? btn("open", "元の会話を開く", "external-link") : ""}</div>
- <h1>${esc(label(s))}</h1><p>${ai(s.provider)}　·　${s.lastObservedAt ? "最終観測　" + when(s.lastObservedAt) : "履歴の更新　" + when(s.sourceUpdatedAt)}</p>
+ <div class="detailTitle"><h1>${esc(label(s))}</h1>${titleCopyButton(label(s))}</div><p>${ai(s.provider)}　·　${s.lastObservedAt ? "最終観測　" + when(s.lastObservedAt) : "履歴の更新　" + when(s.sourceUpdatedAt)}</p>
  <p>作業フォルダ　${esc(s.folder)}</p>
  ${s.kind === "subagent" ? `<p>サブエージェント${s.parentSessionId && find(s.parentSessionId) ? " · " + btn("related", "親の会話を開く", "", "link", s.parentSessionId) : " · 親の記録なし"}</p>` : s.kind === "exec" ? "<p>コマンド実行</p>" : ""}
  <details id="rename"><summary>${!s.displayName && !s.title ? "タイトル取得待ち · " : ""}表示名を編集</summary><p>取得名　${esc(s.title || "未命名")}<br>${esc(s.nativeId)}${s.archived ? " · アーカイブ済み" : ""}</p><div class="line"><input id="name" placeholder="空欄で取得名に戻す" value="${esc(s.displayName)}">${btn("rename", "反映")}</div></details>

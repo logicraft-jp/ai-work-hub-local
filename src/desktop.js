@@ -83,7 +83,9 @@ function runningSummary() {
         esc(r.title) +
         '">' +
         esc(r.title) +
-        "</div></li>",
+        "</div>" +
+        titleCopyButton(r.title) +
+        "</li>",
     )
     .join("");
   return (
@@ -120,6 +122,7 @@ function miniItem(item) {
   return `<div class="miniItem">
     ${kind}
     <div class="title" title="${esc(item.title)}">${esc(item.title)}</div>
+    ${titleCopyButton(item.title)}
     ${pinned ? '<span aria-label="固定中" title="固定中">' + icon("pin") + "</span>" : ""}
   </div>`;
 }
@@ -202,10 +205,10 @@ function workButton(item) {
   const pinned = state.pin === item.key;
   const action = pinned ? "固定を解除" : "次にする";
   const kind = esc(item.source.replace("のタスク", ""));
-  return `<button class="miniItem" data-op="workPin" data-key="${esc(item.key)}" aria-pressed="${pinned}" title="${esc(item.title)} · ${action}" aria-label="${action}：${esc(item.title)}">
+  return `<div class="copyWorkRow"><button class="miniItem" data-op="workPin" data-key="${esc(item.key)}" aria-pressed="${pinned}" title="${esc(item.title)} · ${action}" aria-label="${action}：${esc(item.title)}">
     <span class="kind" data-kind="${kind}">${kind}</span>
     <span class="title">${esc(item.title)}</span>${icon("pin")}
-  </button>`;
+  </button>${titleCopyButton(item.title)}</div>`;
 }
 function projectRow(group, multiple) {
   const key = projectKey(group);
@@ -220,7 +223,7 @@ function projectRow(group, multiple) {
       <small>${group.items.length}件</small>${icon(open ? "check" : "chevron-right")}</span>
       ${open && group.items.length ? "" : `<span class="preview" title="${preview}">${preview}</span>`}
     </button>
-    ${open ? items.map(workButton).join("") : ""}
+    ${open ? items.map(workButton).join("") : group.items.length ? titleCopyButton(group.items[0].title) : ""}
     ${open && canFold ? `<button data-op="moreWork" aria-expanded="${showAllWork}">${showAllWork ? "折りたたむ" : "あと" + (group.items.length - 2) + "件を表示"} ${icon(showAllWork ? "chevron-up" : "chevron-down")}</button>` : ""}
   </section>`;
 }
@@ -354,6 +357,7 @@ function render() {
       if (r.next)
         html += `<div class="next" title="${esc(r.next.title)}">次回メモ　${esc(r.next.title)}</div>`;
       if (kind === "unread") html += "</button>";
+      html += titleCopyButton(r.title);
       html += '<div class="actions">';
       if (r.next)
         html +=

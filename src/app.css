@@ -357,7 +357,7 @@ textarea {
 @media (max-width: 759px) {
   .task {
     display: grid;
-    grid-template-columns: auto 1fr auto auto;
+    grid-template-columns: auto 1fr auto auto auto;
   }
   .task > div,
   .task .link {
@@ -1360,5 +1360,48 @@ nav .unreadCount {
 @media (max-width: 1010px) {
   #desktopPanel {
     left: 124px;
+  }
+}
+
+/* UI-018: reserve space so revealing copy never shifts a title. */
+.memoSessionTitle,
+.detailTitle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.memoSessionTitle .session {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.detailTitle h1 {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.detailTitle > .titleCopy {
+  margin-top: 4px;
+}
+.row > .titleCopy,
+.memoSessionTitle > .titleCopy,
+.task > .titleCopy {
+  opacity: 0;
+  flex-shrink: 0;
+}
+.row:hover > .titleCopy,
+.row:focus-within > .titleCopy,
+.memoSessionTitle:hover > .titleCopy,
+.memoSessionTitle:focus-within > .titleCopy,
+.task:hover > .titleCopy,
+.task:focus-within > .titleCopy,
+.titleCopy.copied {
+  opacity: 1;
+}
+@media (hover: none) {
+  .row > .titleCopy,
+  .memoSessionTitle > .titleCopy,
+  .task > .titleCopy {
+    opacity: 1;
   }
 }

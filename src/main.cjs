@@ -475,6 +475,21 @@ if (!app.requestSingleInstanceLock()) {
           dir,
           shell,
         );
+      case "copyTitle": {
+        const label = require("./session-label.js");
+        const { sessions, tasks } = db.snapshot();
+        if (
+          typeof a.text !== "string" ||
+          !a.text ||
+          !(
+            tasks.some((t) => t.title === a.text) ||
+            sessions.some((s) => label(s) === a.text)
+          )
+        )
+          throw Error();
+        clipboard.writeText(a.text);
+        return;
+      }
       case "undoMove":
       case "copyNext": {
         const snap = db.snapshot();

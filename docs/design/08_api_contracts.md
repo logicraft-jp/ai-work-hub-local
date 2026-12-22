@@ -41,3 +41,7 @@ UI-015 では state.groups は {projectId, project, items} の配列。items は
 UI-016 で desktop の state に projectOptions（収集中の登録先の projectId と project の配列）を追加する。表示先の選択と検索はパネル内のみ。固定には既存の pin を使う。
 
 UI-017 ミニ専用 taskStatus({key, revision, status}) は現在の未完了タスク候補と版が一致し、status が todo / doing / done のときだけ状態を更新し、最新の state を返す。タスク候補に revision と status を含める。対象外・競合・不正値は拒否して画面に知らせる。
+
+## UI-018 タイトルのコピー
+
+本体と常駐画面の既存チャネルで copyTitle({text}) を受ける。送信元検査後、本体はセッション表示名またはタスク名、パネルは表示対象のセッション名または作業名、ミニは作業名と完全一致する文字列のみ Electron のクリップボードへ書き込む。成功時は本体が {ok:true}、常駐画面は値なし。対象外や書き込み失敗は本体が {ok:false}、常駐画面は拒否。DB 更新・再描画は行わない。
