@@ -125,7 +125,7 @@ async function run() {
     );
 
     const pin = todoOnly.items[0];
-    await mini.locator("select").selectOption(pin.key);
+    await mini.locator(".picker select").selectOption(pin.key);
     await expect.poll(async () => (await state()).focus.key).toBe(pin.key);
     await expect(mini.locator(".miniGroup")).toHaveCount(3);
     for (const name of ["ストア", "予約サイト", "管理画面"])
@@ -158,6 +158,31 @@ async function run() {
     assert.ok(await list.evaluate((el) => el.scrollTop > 0));
     await expect(mini.locator("header")).toBeInViewport();
     await expect(mini.locator(".miniGroup").last()).toBeInViewport();
+    await mini.locator(".picker select").selectOption(pin.key);
+    await expect.poll(async () => (await state()).pin).toBe(pin.key);
+    const status = mini.getByRole("combobox", { name: pin.title + "の状態" });
+    const change = (page, args) =>
+      page.evaluate((data) => window.desktop.call("taskStatus", data), args);
+    const args = { key: pin.key, revision: pin.revision, status: "done" };
+    await assert.rejects(change(panel, args), /拒否/);
+    await assert.rejects(change(mini, { ...args, status: "invalid" }), /拒否/);
+    const note = initial.choices.find((item) => item.key.startsWith("next:"));
+    await assert.rejects(
+      change(mini, { ...args, key: note.key }),
+      /更新されています/,
+    );
+    await status.selectOption("doing");
+    await expect.poll(async () => (await state()).focus.status).toBe("doing");
+    await assert.rejects(change(mini, args), /更新されています/);
+    await expect(status).toHaveAttribute("data-kind", "進行中");
+    await status.selectOption("todo");
+    await expect(status).toHaveAttribute("data-kind", "未着手");
+    await status.selectOption("done");
+    await expect(status).toHaveCount(0);
+    assert.equal((await state()).pin, null);
+    const last = db.snapshot().tasks.at(-1);
+    assert.equal(last.title, pin.title);
+    assert.equal(last.status, "done");
     assert.deepEqual(errors, []);
     console.log(
       "PASS grouped mini initial expansion, toggles, fold state, todo-only project, pin isolation and screenshots",

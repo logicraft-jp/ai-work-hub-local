@@ -166,6 +166,37 @@ async function run() {
     await more.click();
     await expect(group("ストア").locator('[data-op="workPin"]')).toHaveCount(2);
     await expect(head("予約サイト")).toBeInViewport();
+    const cwd = projects[0].path;
+    for (let i = 1; i <= 8; i++) {
+      const id = "panel-session-" + i;
+      db.action("inventory", {
+        provider: "claude",
+        path: cwd,
+        items: [{ id, title: "注文履歴の絞り込みを確認 " + i }],
+      });
+      db.ingest("claude", {
+        cwd,
+        session_id: id,
+        turn_id: "turn",
+        hook_event_name: "UserPromptSubmit",
+        observation_id: "start-" + i,
+      });
+      const row = db.snapshot().sessions.find((s) => s.nativeId === id);
+      db.action("addNext", {
+        id: row.id,
+        expectedRevision: row.noteRevision,
+        text: "表示条件を確認する".repeat(5),
+      });
+    }
+    await panel.evaluate(() => window.desktop.call("pin", { key: null }));
+    const unread = panel.locator(".unread .item");
+    await expect(unread).toHaveCount(8);
+    await panel.screenshot({ path: path.join(root, "five-unread.png") });
+    await expect(unread.nth(4)).toBeInViewport({ ratio: 1 });
+    await expect(panel.locator("footer")).toBeInViewport({ ratio: 1 });
+    await expect(panel.locator(".returnList")).toBeInViewport();
+    await unread.last().scrollIntoViewIfNeeded();
+    await expect(unread.last()).toBeInViewport({ ratio: 1 });
     assert.deepEqual(errors, []);
     console.log(
       "PASS panel single and multiple projects, stable order, selection without pin changes, search, empty registered project, pin and unpin, screenshots",

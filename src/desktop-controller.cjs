@@ -79,6 +79,7 @@ function createDesktop({ dir, db, show, showSession, changed }) {
     }
   }
   const read = () => projectDesktop(db.snapshot(), rootFor(dir), prefs);
+  let panelHeight = 540;
   function position(w, kind, anchor) {
     const mini = kind === "mini";
     const area = (
@@ -87,7 +88,7 @@ function createDesktop({ dir, db, show, showSession, changed }) {
         : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     ).workArea;
     const width = Math.min(area.width, mini ? 356 : 380),
-      height = Math.min(area.height, mini ? 108 : 540);
+      height = Math.min(area.height, mini ? 108 : panelHeight);
     const x =
       mini || !anchor?.width
         ? area.x + area.width - width - 16
@@ -170,6 +171,15 @@ function createDesktop({ dir, db, show, showSession, changed }) {
     if (disposed) return;
     try {
       const { state, title } = read();
+      panelHeight = state.unread >= 3 ? 740 : 540;
+      // Grow in place for incoming replies. Shrink only on the next open.
+      const panel = windows.get("panel");
+      if (panel?.isVisible()) {
+        const bounds = panel.getBounds();
+        const area = screen.getDisplayMatching(bounds).workArea;
+        const height = Math.min(panelHeight, area.y + area.height - bounds.y);
+        if (height > bounds.height) panel.setBounds({ ...bounds, height });
+      }
       if (prefs.pin && !state.pin) save({ pin: null });
       if (highlighted !== Boolean(state.unread)) {
         tray.setImage(state.unread ? unreadImage : normalImage);
@@ -213,11 +223,31 @@ function createDesktop({ dir, db, show, showSession, changed }) {
       return;
     }
     const { state } = read();
-    if (kind === "mini" && !["state", "pin", "mini", "show"].includes(op))
+    if (
+      kind === "mini" &&
+      !["state", "pin", "mini", "show", "taskStatus"].includes(op)
+    )
       throw Error("拒否");
     switch (op) {
       case "state":
         break;
+      case "taskStatus": {
+        const { key, revision, status } = args;
+        if (kind !== "mini" || !["todo", "doing", "done"].includes(status))
+          throw Error("拒否");
+        const task = state.choices.find(
+          (c) => c.key === key && c.key.startsWith("task:"),
+        );
+        if (!task || task.revision !== revision)
+          throw Error("更新されています");
+        db.action("task", {
+          id: key.slice(5),
+          expectedRevision: revision,
+          status,
+        });
+        changed();
+        break;
+      }
       case "pin":
         if (args.key !== null && !state.choices.some((c) => c.key === args.key))
           throw Error("対象がありません");

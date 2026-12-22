@@ -110,8 +110,15 @@ let requestedHeight;
 function miniItem(item) {
   const pinned = state.pin === item.key;
   const label = item.source.replace("のタスク", "");
+  const kind = item.status
+    ? `<select class="kind" data-kind="${esc(label)}" data-key="${esc(item.key)}" data-revision="${item.revision}" aria-label="${esc(item.title)}の状態">
+        <option value="todo" ${item.status === "todo" ? "selected" : ""}>未着手</option>
+        <option value="doing" ${item.status === "doing" ? "selected" : ""}>進行中</option>
+        <option value="done">完了</option>
+      </select>`
+    : `<span class="kind" data-kind="${esc(label)}">${esc(label)}</span>`;
   return `<div class="miniItem">
-    <span class="kind" data-kind="${esc(label)}">${esc(label)}</span>
+    ${kind}
     <div class="title" title="${esc(item.title)}">${esc(item.title)}</div>
     ${pinned ? '<span aria-label="固定中" title="固定中">' + icon("pin") + "</span>" : ""}
   </div>`;
@@ -314,7 +321,7 @@ function render() {
   ]) {
     const rows = state.rows.filter((r) => r.kind === kind);
     if (!rows.length) continue;
-    html += '<section class="group"><h2>' + label + " " + rows.length + "</h2>";
+    html += `<section class="group ${kind}"><h2>${label} ${rows.length}</h2>`;
     for (const r of rows) {
       html +=
         '<article class="item">' +
@@ -323,7 +330,9 @@ function render() {
             esc(r.id) +
             '" data-revision="' +
             r.statusRevision +
-            '" title="セッションの詳細を開く">' +
+            '" title="' +
+            esc(r.title) +
+            '">' +
             icon("chevron-right")
           : "") +
         '<div class="meta"><span>' +
@@ -343,7 +352,7 @@ function render() {
         esc(r.title) +
         "</div>";
       if (r.next)
-        html += '<div class="next">次回メモ　' + esc(r.next.title) + "</div>";
+        html += `<div class="next" title="${esc(r.next.title)}">次回メモ　${esc(r.next.title)}</div>`;
       if (kind === "unread") html += "</button>";
       html += '<div class="actions">';
       if (r.next)
@@ -404,8 +413,10 @@ async function call(op, args = {}) {
     }
     error.textContent = "";
   } catch {
-    if (version === generation)
+    if (version === generation) {
+      if (op === "taskStatus") await call("state");
       error.textContent = "操作できませんでした。もう一度お試しください。";
+    }
   }
 }
 app.addEventListener("click", (event) => {
@@ -469,7 +480,14 @@ app.addEventListener("click", (event) => {
   return call(op);
 });
 app.addEventListener("change", (event) => {
-  if (event.target.matches("select"))
+  if (event.target.matches("select.kind")) {
+    const { key, revision } = event.target.dataset;
+    void call("taskStatus", {
+      key,
+      revision: Number(revision),
+      status: event.target.value,
+    });
+  } else if (event.target.matches(".picker select"))
     void call("pin", { key: event.target.value || null });
 });
 document.addEventListener("keydown", (event) => {

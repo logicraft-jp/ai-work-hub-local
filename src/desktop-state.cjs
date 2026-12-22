@@ -36,6 +36,8 @@ function projectDesktop(snapshot, config, prefs = {}) {
     )
     .map((t) => ({
       key: "task:" + t.id,
+      revision: t.revision,
+      status: t.status,
       title: t.title,
       projectId: t.projectId,
       project: project(t.projectId),

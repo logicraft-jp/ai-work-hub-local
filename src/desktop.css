@@ -349,6 +349,7 @@ div.projectHead {
   overflow: hidden;
 }
 .miniItem .kind {
+  border: 0;
   font-size: 11px;
   color: var(--muted);
   background: var(--line);
@@ -533,4 +534,50 @@ header strong img,
   padding: 3px 0 3px 28px;
   color: var(--accent);
   font-size: 12px;
+}
+
+/* Keep five unread rows visible alongside the project list. */
+#app:has(.unread .item:nth-of-type(5)):not(:has(#runningList:not([hidden])))
+  .feed {
+  min-height: min(376px, 55vh);
+}
+.unread .item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 5px 0;
+}
+.unread .sessionLink {
+  margin: 0 -6px;
+  padding-block: 0;
+}
+.unread .meta {
+  flex-wrap: nowrap;
+}
+.unread time {
+  flex: none;
+}
+.unread .meta span,
+.unread .title,
+.unread .sessionLink .next {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.unread .title,
+.unread .next {
+  margin: 0;
+}
+.unread .actions {
+  flex-direction: column;
+  gap: 4px;
+}
+.unread .actions button {
+  padding: 3px 6px;
+}
+.unread .actions .next {
+  max-width: 96px;
+  font-size: 11px;
 }

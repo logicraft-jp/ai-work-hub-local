@@ -28,3 +28,4 @@
 | UI-014 | Done | P1 | UI | sessions | ダブルタップで未読に戻す | UI-005 | [個票](tasks/UI-014_double_click.md) |
 | UI-015 | Done | P1 | UI | desktop | ミニ表示をプロジェクト別に集約 | UI-013 | [個票](tasks/UI-015_mini_groups.md) |
 | UI-016 | Done | P1 | UI | desktop | 戻る作業のプロジェクト切り替え | UI-015 | [個票](tasks/UI-016_panel.md) |
+| UI-017 | Done | P1 | UI | desktop | ミニでの状態変更と未読5件表示 | UI-016 | [個票](tasks/UI-017_mini_status.md) |
