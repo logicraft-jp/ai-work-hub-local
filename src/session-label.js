@@ -3,7 +3,7 @@
 const label = (s) => {
   if (s.displayName || s.title) return s.displayName || s.title;
   const folder =
-    s.folder.split(/[\\/]/).filter(Boolean).at(-1) || "作業フォルダ";
+    s.folder?.split(/[\\/]/).filter(Boolean).at(-1) || "作業フォルダ";
   const time = s.sourceUpdatedAt || s.lastObservedAt;
   return (
     folder +

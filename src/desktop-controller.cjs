@@ -236,7 +236,7 @@ function createDesktop({ dir, db, show, showSession, changed }) {
           typeof text !== "string" ||
           !text ||
           !(
-            state.choices.some((item) => item.title === text) ||
+            state.choices.some((item) => item.sessionTitle === text) ||
             (kind === "panel" && state.rows.some((row) => row.title === text))
           )
         )

@@ -1,4 +1,5 @@
 "use strict";
+const sessionLabel = require("./session-label.js");
 function projectDesktop(snapshot, config, prefs = {}) {
   const projects = new Map(snapshot.projects.map((p) => [p.id, p.name]));
   const paused = new Set(config?.paused || []);
@@ -26,19 +27,22 @@ function projectDesktop(snapshot, config, prefs = {}) {
         linked.has(s.id)),
   );
   const project = (id) => projects.get(id) || "未分類";
-  const sessionIds = new Set(sessions.map((s) => s.id));
+  const sessionsById = new Map(sessions.map((s) => [s.id, s]));
   const choices = snapshot.tasks
     .filter(
       (t) =>
         t.status !== "done" &&
         (t.projectId == null || active(t.projectId)) &&
-        (!t.sessionId || sessionIds.has(t.sessionId)),
+        (!t.sessionId || sessionsById.has(t.sessionId)),
     )
     .map((t) => ({
       key: "task:" + t.id,
       revision: t.revision,
       status: t.status,
       title: t.title,
+      sessionTitle: t.sessionId
+        ? sessionLabel(sessionsById.get(t.sessionId))
+        : null,
       projectId: t.projectId,
       project: project(t.projectId),
       source: t.status === "doing" ? "進行中のタスク" : "未着手のタスク",
@@ -53,6 +57,7 @@ function projectDesktop(snapshot, config, prefs = {}) {
       choices.push({
         key: "next:" + s.id + ":" + n.id,
         title: n.text,
+        sessionTitle: sessionLabel(s),
         projectId: s.projectId,
         project: project(s.projectId),
         source: "次回メモ",
@@ -87,7 +92,7 @@ function projectDesktop(snapshot, config, prefs = {}) {
       return (
         kind && {
           id: s.id,
-          title: s.displayName || s.title || "名前のないセッション",
+          title: sessionLabel(s),
           projectId: s.projectId,
           project: project(s.projectId),
           ai: s.provider === "codex" ? "Codex" : "Claude Code",

@@ -214,3 +214,67 @@ test("切り替えは作業のない登録先を含め、停止中・未設定�
   assert.deepEqual(state.projectOptions, [{ projectId: "p", project: "見本" }]);
   assert.deepEqual(projectDesktop(data, {}).state.projectOptions, []);
 });
+
+test("作業のコピー名は関連セッションの本体見出しに一致する", () => {
+  const data = fixture();
+  data.sessions[0].title = "取得名";
+  data.sessions[0].displayName = "検索用の表示名";
+  data.sessions[0].folder = "/sample/first";
+  data.sessions[0].nextItems = [{ id: "memo", text: "本文" }];
+  data.sessions.push({
+    ...data.sessions[0],
+    id: "other",
+    projectId: "q",
+    sourceProjectId: "q",
+    title: "別セッション",
+    displayName: "",
+    nextItems: [],
+  });
+  data.tasks = [
+    {
+      id: "a",
+      title: "同名タスク",
+      status: "doing",
+      projectId: "p",
+      sessionId: "s",
+    },
+    {
+      id: "b",
+      title: "同名タスク",
+      status: "doing",
+      projectId: "q",
+      sessionId: "other",
+    },
+    {
+      id: "alone",
+      title: "単独",
+      status: "todo",
+      projectId: "p",
+      sessionId: null,
+    },
+  ];
+  let state = projectDesktop(data, config).state;
+  const title = (key) =>
+    state.choices.find((item) => item.key === key)?.sessionTitle;
+  assert.equal(title("task:a"), "検索用の表示名");
+  assert.equal(title("task:b"), "別セッション");
+  assert.equal(title("next:s:memo"), "検索用の表示名");
+  assert.equal(title("task:alone"), null);
+  assert.equal(
+    state.rows.find((row) => row.id === "s").title,
+    "検索用の表示名",
+  );
+  data.sessions[0].title = "";
+  data.sessions[0].displayName = "";
+  const label = require("../src/session-label.js");
+  state = projectDesktop(data, config).state;
+  assert.equal(title("task:a"), label(data.sessions[0]));
+  assert.equal(
+    state.rows.find((row) => row.id === "s").title,
+    label(data.sessions[0]),
+  );
+  state = projectDesktop(data, { ...config, paused: ["p"] }).state;
+  assert.equal(title("task:a"), undefined);
+  assert.equal(title("next:s:memo"), undefined);
+  assert.equal(title("task:b"), "別セッション");
+});

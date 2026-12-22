@@ -30,3 +30,4 @@
 | UI-016 | Done | P1 | UI | desktop | 戻る作業のプロジェクト切り替え | UI-015 | [個票](tasks/UI-016_panel.md) |
 | UI-017 | Done | P1 | UI | desktop | ミニでの状態変更と未読5件表示 | UI-016 | [個票](tasks/UI-017_mini_status.md) |
 | UI-018 | Done | P1 | UI | renderer | 3画面でタイトルをコピー | UI-017 | [個票](tasks/UI-018_copy_title.md) |
+| UI-019 | Done | P1 | UI | desktop | メニューとミニからセッション名をコピー | UI-018 | [個票](tasks/UI-019_session_copy.md) |

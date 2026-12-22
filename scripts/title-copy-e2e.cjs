@@ -53,6 +53,11 @@ db.action("task", {
   status: "doing",
   projectId: db.snapshot().projects[0].id,
 });
+db.action("task", {
+  title: "単独タスク",
+  status: "todo",
+  projectId: db.snapshot().projects[0].id,
+});
 event("UserPromptSubmit");
 event("Stop");
 
@@ -114,23 +119,39 @@ async function run() {
     const state = () => panel.evaluate(() => window.desktop.call("state"));
     const before = await state();
     await copy(panel, ".unread .titleCopy", "送料を確認する");
-    await copy(panel, ".copyWorkRow:first-of-type .titleCopy", taskTitle);
+    await copy(
+      panel,
+      ".copyWorkRow:first-of-type .titleCopy",
+      "送料を確認する",
+    );
+    await copy(
+      panel,
+      '.copyWorkRow:has(.kind:text-is("次回メモ")) .titleCopy',
+      "送料を確認する",
+    );
+    const standalone = panel
+      .locator(".copyWorkRow")
+      .filter({ hasText: "単独タスク" });
+    await expect(standalone).toBeVisible();
+    await expect(standalone.locator(".titleCopy")).toHaveCount(0);
     assert.equal((await state()).pin, before.pin);
     assert.equal((await state()).rows[0].kind, "unread");
     await panel.screenshot({ path: root + "/panel.png" });
     await panel.locator("[data-op=toggleMini]").click();
     const mini = await screen("#mini");
-    await copy(mini, ".miniGroup > .miniItem .titleCopy", taskTitle);
-    await copy(
-      mini,
-      ".miniItem:has(span.kind) .titleCopy",
-      "離島の送料を確認する",
+    await copy(mini, ".miniGroup > .miniItem .titleCopy", "送料を確認する");
+    await copy(mini, ".miniItem:has(span.kind) .titleCopy", "送料を確認する");
+    const solo = mini.locator(".miniItem").filter({ hasText: "単独タスク" });
+    await expect(solo).toBeVisible();
+    await expect(solo.locator(".titleCopy")).toHaveCount(0);
+    assert.equal(
+      db.snapshot().tasks.find((t) => t.sessionId === session().id).status,
+      "doing",
     );
-    assert.equal(db.snapshot().tasks[0].status, "doing");
     await mini.screenshot({ path: root + "/mini.png" });
     await assert.rejects(
       mini.evaluate(() =>
-        window.desktop.call("copyTitle", { text: "送料を確認する" }),
+        window.desktop.call("copyTitle", { text: "離島の送料を確認する" }),
       ),
       /対象外/,
     );

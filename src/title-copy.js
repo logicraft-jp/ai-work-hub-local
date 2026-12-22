@@ -1,8 +1,8 @@
 "use strict";
 
-// Both renderers provide esc(). Keep the displayed value even when CSS truncates it.
-function titleCopyButton(text) {
-  return `<button type="button" class="titleCopy" data-copy-title="${esc(text)}" title="タイトルをコピー" aria-label="タイトルをコピー"></button>`;
+// Keep the full copy target separate from the visible row text.
+function titleCopyButton(text, action = "タイトルをコピー") {
+  return `<button type="button" class="titleCopy" data-copy-title="${esc(text)}" title="${esc(action)}" aria-label="${esc(action)}"></button>`;
 }
 
 const copyTimers = new WeakMap();
