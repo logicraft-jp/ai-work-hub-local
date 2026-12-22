@@ -1405,3 +1405,23 @@ nav .unreadCount {
     opacity: 1;
   }
 }
+
+.promptBody {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-top: 12px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+.promptPreview {
+  overflow-wrap: anywhere;
+}
+.promptEmpty {
+  color: var(--muted);
+}
+#lastPromptText[open] summary span {
+  display: none;
+}
+#lastPromptText[open] summary::after {
+  content: "折りたたむ";
+}

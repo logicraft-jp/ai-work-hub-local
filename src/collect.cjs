@@ -499,3 +499,97 @@ async function history(provider, options = {}) {
   throw Error("COLLECT_PROVIDER_INVALID");
 }
 module.exports.history = history;
+
+function codexPromptText(item) {
+  if (!Array.isArray(item.content)) return null;
+  const text = item.content
+    .filter((x) => x.type === "text" && typeof x.text === "string")
+    .map((x) => x.text)
+    .join("\n");
+  return text.trim() && Buffer.byteLength(text) <= MAX ? text : null;
+}
+// Read only on explicit detail access. Never add prompt text to inventory rows.
+async function codexLastPrompt(session, options = {}) {
+  if (
+    !session ||
+    session.provider !== "codex" ||
+    session.namespace !== "codex" ||
+    session.kind === "subagent" ||
+    !validId(session.nativeId)
+  )
+    return null;
+  let rpc;
+  let timer;
+  try {
+    const cwd = scope(session.folder);
+    rpc = new Rpc(
+      options.executable || process.env.AWH_CODEX_EXECUTABLE || CODEX,
+      cwd,
+      historyConfig("codex", options),
+    );
+    timer = setTimeout(() => {
+      rpc.fail("CODEX_TIMEOUT");
+      rpc.child.kill();
+    }, 20000);
+    await rpc.request("initialize", {
+      clientInfo: { name: "ai_work_hub_local_readonly", version: "0.1.0" },
+      capabilities: { experimentalApi: true },
+    });
+    rpc.child.stdin.write('{"method":"initialized","params":{}}\n');
+    const { thread } = await rpc.request("thread/read", {
+      threadId: session.nativeId,
+      includeTurns: false,
+    });
+    if (
+      thread?.id !== session.nativeId ||
+      scope(thread.cwd) !== cwd ||
+      codexMetadata(thread).kind === "subagent"
+    )
+      return null;
+    if (thread.historyMode === "legacy" || !thread.historyMode) {
+      const loaded = await rpc.request("thread/read", {
+        threadId: session.nativeId,
+        includeTurns: true,
+      });
+      if (
+        loaded.thread?.id !== session.nativeId ||
+        scope(loaded.thread.cwd) !== cwd
+      )
+        return null;
+      for (const turn of loaded.thread.turns.toReversed()) {
+        for (const item of turn.items.toReversed()) {
+          if (item.type !== "userMessage") continue;
+          return codexPromptText(item);
+        }
+      }
+      return null;
+    }
+    let cursor = null;
+    const seen = new Set();
+    for (let page = 0; page < 100; page++) {
+      const result = await rpc.request("thread/items/list", {
+        threadId: session.nativeId,
+        limit: 100,
+        sortDirection: "desc",
+        cursor,
+      });
+      if (!Array.isArray(result.data)) return null;
+      for (const entry of result.data) {
+        const item = entry.item;
+        if (item?.type !== "userMessage") continue;
+        return codexPromptText(item);
+      }
+      if (!result.nextCursor) return null;
+      if (seen.has(result.nextCursor)) return null;
+      seen.add(result.nextCursor);
+      cursor = result.nextCursor;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    if (rpc) await rpc.close();
+  }
+}
+module.exports.codexLastPrompt = codexLastPrompt;

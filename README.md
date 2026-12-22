@@ -10,6 +10,12 @@ Codex と Claude Code のセッションをプロジェクト別に整理する 
 - 次回メモに複数行の指示を保存し、本文をコピーできます。チェックした項目は完了履歴から戻せます。
 - 初回設定で連携状況を診断し、未登録のプロジェクトを検索できます。
 
+### 最後のプロンプト
+
+「すべて」などでセッションを選ぶと、詳細の自由メモの上に最後の依頼が表示されます。長文は先頭を押すと全文を読めます。送信直後に前の依頼が表示されている場合は、AI 側で履歴が更新されてから「再読み込み」を押してください。
+
+Codex と Claude Code の過去のセッションも対象です。収集を停止したプロジェクト、サブエージェント、コマンド実行は対象外です。元の履歴が削除された場合や、履歴が大きく取得上限を超えた場合は表示できません。
+
 ## 対応環境
 
 v0.9.0 はソースコードからビルドする開発版です。Apple Silicon 搭載 Mac、Node.js 26、npm、Xcode Command Line Tools で検証しています。ビルドしたアプリはローカル用の簡易署名です。Apple の公証を受けた配布版はまだありません。
@@ -38,7 +44,7 @@ Finder で `AI Work Hub Local.app` をユーザーの `~/Applications` フォル
 2. 「連携状況」で使う AI を確認し、追加内容を確認して Hook を設定します。Codex が信頼の確認を求めた場合は、設定画面で対象のコマンドを確認してください。
 3. 登録したフォルダで作業し、受信状況を確認します。処理中の表示は最後に届いた通知に基づくため、終了通知が届かない場合は表示が残ることがあります。
 
-アプリはセッション識別子、タイトル、フォルダ、状態、メモやタスクを Mac 内の SQLite に保存します。会話本文は収集対象外です。保存先は `~/Library/Application Support/jp.logicraft.aiworkhub.local/` です。連携の設定先は `~/.codex/hooks.json` と `~/.claude/settings.json` です。Issue に設定ファイル、実際の作業履歴や認証情報を貼らないでください。
+アプリはセッション識別子、タイトル、フォルダ、状態、メモやタスクを Mac 内の SQLite に保存します。通常の収集では会話本文を保存しません。セッション詳細の「最後のプロンプト」は、選択中のセッションのローカル履歴から利用者の入力を一時的に読み取ります。本文はアプリの DB やバックアップに保存しません。保存先は `~/Library/Application Support/jp.logicraft.aiworkhub.local/` です。連携の設定先は `~/.codex/hooks.json` と `~/.claude/settings.json` です。Issue に設定ファイル、実際の作業履歴や認証情報を貼らないでください。
 
 ## タイトルをコピーする
 
@@ -104,6 +110,7 @@ node scripts/desktop-e2e.cjs
 node scripts/running-e2e.cjs
 node scripts/unread-e2e.cjs
 node scripts/grouping-e2e.cjs
+node scripts/prompt-e2e.cjs
 node scripts/checklist-e2e.cjs
 node scripts/unlink-e2e.cjs
 ```

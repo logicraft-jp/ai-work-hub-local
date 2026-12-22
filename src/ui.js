@@ -839,6 +839,70 @@ function taskList(s) {
     )
     .join("")}`;
 }
+let promptResult = null;
+let promptTimer;
+function promptAllowed(s) {
+  return (
+    s &&
+    s.kind === "normal" &&
+    s.namespace === s.provider &&
+    state.discoveryRoot?.mode === "registered" &&
+    state.projects.some((p) => p.id === s.sourceProjectId) &&
+    !state.discoveryRoot.paused.includes(s.sourceProjectId)
+  );
+}
+function promptKey(s) {
+  return JSON.stringify([s.id, s.lastObservedAt, s.sourceUpdatedAt, s.status]);
+}
+function updatePrompt(s, force = false) {
+  if (!promptAllowed(s) || view === "settings" || view === "tasks") {
+    promptResult = null;
+    clearTimeout(promptTimer);
+    return;
+  }
+  const key = promptKey(s);
+  if (!force && promptResult?.key === key) return;
+  clearTimeout(promptTimer);
+  const result = { key, loading: true, text: null };
+  promptResult = result;
+  // Arrow-key navigation should not launch a process for every skipped row.
+  promptTimer = setTimeout(
+    async () => {
+      let text;
+      try {
+        text = await call("lastPrompt", { id: s.id });
+      } catch {
+        text = null;
+      }
+      if (
+        result !== promptResult ||
+        selected !== s.id ||
+        !promptAllowed(find(s.id))
+      )
+        return;
+      result.loading = false;
+      result.text = text;
+      const section = $("#lastPrompt");
+      if (section) section.outerHTML = promptSection(s);
+    },
+    force ? 0 : 180,
+  );
+}
+function promptSection(s) {
+  if (!promptAllowed(s)) return "";
+  const { loading, text } = promptResult;
+  let body = '<p class="promptEmpty">履歴がないか、現在取得できません。</p>';
+  if (loading) body = '<p role="status">読み込み中…</p>';
+  else if (text) {
+    const preview = text.trimStart().split("\n", 1)[0].slice(0, 160);
+    const full = `<div class="promptBody">${esc(text)}</div>`;
+    body =
+      preview === text
+        ? full
+        : `<details id="lastPromptText"><summary class="promptPreview"><span>${esc(preview)}…</span></summary>${full}</details>`;
+  }
+  return `<section id="lastPrompt"><hr><div class="line wrap"><h3>最後のプロンプト</h3><span class="spacer"></span>${btn("reloadPrompt", "再読み込み", "", "subtle")}</div>${body}</section>`;
+}
 function panel(s) {
   if (!s)
     return '<article class="empty">セッションを選択してください</article>';
@@ -849,7 +913,7 @@ function panel(s) {
  ${s.kind === "subagent" ? `<p>サブエージェント${s.parentSessionId && find(s.parentSessionId) ? " · " + btn("related", "親の会話を開く", "", "link", s.parentSessionId) : " · 親の記録なし"}</p>` : s.kind === "exec" ? "<p>コマンド実行</p>" : ""}
  <details id="rename"><summary>${!s.displayName && !s.title ? "タイトル取得待ち · " : ""}表示名を編集</summary><p>取得名　${esc(s.title || "未命名")}<br>${esc(s.nativeId)}${s.archived ? " · アーカイブ済み" : ""}</p><div class="line"><input id="name" placeholder="空欄で取得名に戻す" value="${esc(s.displayName)}">${btn("rename", "反映")}</div></details>
  <div class="line assignment">所属<select id="project">${options(s.projectId)}</select><small>${s.assignmentMode === "manual" ? "手動" : "自動"}</small><span class="spacer"></span>${s.attention ? btn("review", "確認済みにする", "check", "accent", s.resultRevision) : ""}</div>
- <hr><form><label>自由メモ<textarea id="free" placeholder="気づいたことや判断の理由">\n${esc(d.free)}</textarea></label>
+ ${promptSection(s)}<hr><form><label>自由メモ<textarea id="free" placeholder="気づいたことや判断の理由">\n${esc(d.free)}</textarea></label>
  <div class="line"><small>${drafts.has(s.id) ? "未保存" : s.noteRevision ? "保存済み · 第" + s.noteRevision + "版" : "この Mac にのみ保存"}</small><span class="spacer"></span>${btn("save", "自由メモを保存", "check", "primary")}</div></form><hr>${noteEditor(s)}
  <hr><h3>関連タスク</h3>${taskList(s)}</article>`;
 }
@@ -1116,6 +1180,7 @@ function render() {
       btn("diagnosticHelp", "確認する");
   document.body.classList.toggle("warning", !banner.hidden);
   main.classList.toggle("detail", detail && !!selected);
+  updatePrompt(find(selected));
   main.innerHTML =
     sidebar() +
     (view === "settings"
@@ -1256,6 +1321,10 @@ document.addEventListener(
       s = find(selected);
     if (b.id === "menu") return $("main").classList.toggle("menu");
     switch (action) {
+      case "reloadPrompt":
+        updatePrompt(s, true);
+        render();
+        return;
       case "addNext":
         return openMemo(action, find(id || selected), undefined, !id);
       case "editNext":

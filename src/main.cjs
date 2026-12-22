@@ -243,8 +243,40 @@ if (!app.requestSingleInstanceLock()) {
       }
     });
   }
+  function promptSource(id) {
+    const config = discovery.rootFor(dir);
+    if (config?.mode !== "registered") return null;
+    const source = db.promptSource(id);
+    return source && !config.paused.includes(source.sourceProjectId)
+      ? source
+      : null;
+  }
   async function request(op, a) {
     switch (op) {
+      case "lastPrompt": {
+        if (typeof a?.id !== "string" || !a.id || Object.keys(a).length !== 1)
+          throw Error("INVALID_SESSION");
+        const epoch = generation;
+        try {
+          const source = promptSource(a.id);
+          if (!source) return null;
+          const text =
+            source.provider === "codex"
+              ? await require("./collect.cjs").codexLastPrompt(source)
+              : await require("./claude-prompt.cjs").claudeLastPrompt(source);
+          if (epoch !== generation || !text) return null;
+          const current = promptSource(a.id);
+          return current &&
+            current.provider === source.provider &&
+            current.nativeId === source.nativeId &&
+            current.folder === source.folder &&
+            current.sourceProjectId === source.sourceProjectId
+            ? text
+            : null;
+        } catch {
+          return null;
+        }
+      }
       case "desktopPanel":
         return desktop.toggle();
       case "state": {

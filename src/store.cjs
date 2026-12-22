@@ -1509,6 +1509,27 @@ function openStore(directory) {
   }
   locked(repairCodexEnds);
   return {
+    // Resolve the original collection scope, independent of display assignment.
+    promptSource: (id) =>
+      locked(() => {
+        const s = session(id);
+        if (s.namespace !== s.provider || s.kind !== "normal") return null;
+        const { real, project } = folderFor(s.folder);
+        if (
+          real !== s.folder ||
+          project.id !== s.source_project_id ||
+          fs.realpathSync(project.path) !== project.path
+        )
+          return null;
+        return {
+          provider: s.provider,
+          namespace: s.namespace,
+          kind: s.kind,
+          nativeId: s.native_id,
+          folder: real,
+          sourceProjectId: project.id,
+        };
+      }),
     snapshot: () => locked(snapshot),
     action: (op, args) => locked(() => action(op, args)),
     ingest: (provider, raw) => locked(() => ingest(provider, raw)),
