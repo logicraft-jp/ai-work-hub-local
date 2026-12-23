@@ -84,6 +84,7 @@ function runningSummary() {
         '">' +
         esc(r.title) +
         "</div>" +
+        desktopOpenButton(r) +
         sessionCopyButton(r.title) +
         "</li>",
     )
@@ -125,7 +126,7 @@ function miniItem(item) {
   return `<div class="miniItem">
     ${kind}
     <div class="title" title="${esc(item.title)}">${esc(item.title)}</div>
-    ${sessionCopyButton(item.sessionTitle)}
+    ${desktopOpenButton(item)}${sessionCopyButton(item.sessionTitle)}
     ${pinned ? '<span aria-label="固定中" title="固定中">' + icon("pin") + "</span>" : ""}
   </div>`;
 }
@@ -211,7 +212,7 @@ function workButton(item) {
   return `<div class="copyWorkRow"><button class="miniItem" data-op="workPin" data-key="${esc(item.key)}" aria-pressed="${pinned}" title="${esc(item.title)} · ${action}" aria-label="${action}：${esc(item.title)}">
     <span class="kind" data-kind="${kind}">${kind}</span>
     <span class="title">${esc(item.title)}</span>${icon("pin")}
-  </button>${sessionCopyButton(item.sessionTitle)}</div>`;
+  </button>${desktopOpenButton(item)}${sessionCopyButton(item.sessionTitle)}</div>`;
 }
 function projectRow(group, multiple) {
   const key = projectKey(group);
@@ -226,7 +227,7 @@ function projectRow(group, multiple) {
       <small>${group.items.length}件</small>${icon(open ? "check" : "chevron-right")}</span>
       ${open && group.items.length ? "" : `<span class="preview" title="${preview}">${preview}</span>`}
     </button>
-    ${open ? items.map(workButton).join("") : sessionCopyButton(group.items[0]?.sessionTitle)}
+    ${open ? items.map(workButton).join("") : desktopOpenButton(group.items[0]) + sessionCopyButton(group.items[0]?.sessionTitle)}
     ${open && canFold ? `<button data-op="moreWork" aria-expanded="${showAllWork}">${showAllWork ? "折りたたむ" : "あと" + (group.items.length - 2) + "件を表示"} ${icon(showAllWork ? "chevron-up" : "chevron-down")}</button>` : ""}
   </section>`;
 }
@@ -360,7 +361,7 @@ function render() {
       if (r.next)
         html += `<div class="next" title="${esc(r.next.title)}">次回メモ　${esc(r.next.title)}</div>`;
       if (kind === "unread") html += "</button>";
-      html += sessionCopyButton(r.title);
+      html += desktopOpenButton(r) + sessionCopyButton(r.title);
       html += '<div class="actions">';
       if (r.next)
         html +=

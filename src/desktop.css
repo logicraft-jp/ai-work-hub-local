@@ -70,7 +70,7 @@ header strong {
   background: var(--tint);
   color: var(--accent);
 }
-.summary button {
+.summary > button {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -83,18 +83,18 @@ header strong {
   color: var(--accent);
   cursor: pointer;
 }
-.summary button:hover {
+.summary > button:hover {
   background: color-mix(in srgb, var(--tint) 90%, var(--accent));
 }
-.summary button:focus-visible {
+.summary > button:focus-visible {
   outline-offset: -3px;
 }
-.summary button span {
+.summary > button span {
   font-size: 12px;
   color: var(--muted);
   margin-left: auto;
 }
-.summary button[aria-expanded="true"] img:last-child {
+.summary > button[aria-expanded="true"] img:last-child {
   transform: rotate(180deg);
 }
 #runningList {
@@ -583,7 +583,7 @@ header strong img,
 }
 
 /* Copy controls remain separate from navigation and pin buttons. */
-.miniItem > .titleCopy {
+.miniItem > :is(.titleCopy, .desktopOpen) {
   align-self: center;
   flex: none;
 }
@@ -628,4 +628,30 @@ header strong img,
   position: absolute;
   bottom: 4px;
   right: 8px;
+}
+
+.unread .item:has(> .desktopOpen) {
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+.waiting .item:has(> .desktopOpen),
+#runningList li:has(> .desktopOpen) {
+  padding-right: 64px;
+}
+.waiting .item > .desktopOpen {
+  position: absolute;
+  right: 28px;
+  top: 20px;
+}
+#runningList li > .desktopOpen {
+  position: absolute;
+  right: 28px;
+  bottom: 0;
+}
+.returnGroup > .desktopOpen {
+  position: absolute;
+  right: 34px;
+  bottom: 4px;
+}
+.returnGroup:has(> .desktopOpen) .preview {
+  padding-right: 60px;
 }

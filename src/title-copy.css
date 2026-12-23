@@ -1,3 +1,4 @@
+button.desktopOpen:not(.primary),
 button.titleCopy {
   display: grid;
   place-items: center;
@@ -12,9 +13,11 @@ button.titleCopy {
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
+button.desktopOpen:not(.primary):is(:hover, :focus-visible),
 button.titleCopy:is(:hover, :focus-visible, .copied) {
   background: var(--tint);
 }
+.desktopOpen::before,
 .titleCopy::before {
   content: "";
   width: 16px;
@@ -39,4 +42,8 @@ button.titleCopy:is(:hover, :focus-visible, .copied) {
   padding: 5px 10px;
   background: #902334;
   color: white;
+}
+
+.desktopOpen::before {
+  mask-image: url("../node_modules/lucide-static/icons/monitor.svg");
 }

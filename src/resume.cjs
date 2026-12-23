@@ -55,4 +55,47 @@ async function openConversation(s, dir, shell) {
     throw Error();
   }
 }
-module.exports = { binary, command, openConversation };
+// Only stored local conversation UUIDs may become external URLs.
+function desktopProvider(session) {
+  if (
+    !session ||
+    session.namespace !== session.provider ||
+    !["codex", "claude"].includes(session.provider) ||
+    typeof session.nativeId !== "string" ||
+    !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(session.nativeId)
+  )
+    return null;
+  return session.provider;
+}
+function activeProjects(snapshot, config) {
+  const paused = new Set(config?.paused);
+  return new Set(
+    config?.mode === "registered"
+      ? snapshot.projects.map((p) => p.id).filter((id) => !paused.has(id))
+      : [],
+  );
+}
+async function openDesktop(snapshot, config, args, shell) {
+  if (typeof args?.id !== "string" || Object.keys(args).length !== 1)
+    throw Error("対象外です");
+  const session = snapshot.sessions.find((s) => s.id === args.id);
+  const provider = desktopProvider(session);
+  if (
+    !provider ||
+    !activeProjects(snapshot, config).has(
+      session.sourceProjectId ?? session.projectId,
+    )
+  )
+    throw Error("対象外です");
+  const prefix =
+    provider === "codex" ? "codex://threads/" : "claude://resume?session=";
+  await shell.openExternal(prefix + session.nativeId);
+}
+module.exports = {
+  binary,
+  command,
+  openConversation,
+  desktopProvider,
+  activeProjects,
+  openDesktop,
+};

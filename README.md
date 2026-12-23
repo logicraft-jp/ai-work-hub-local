@@ -46,6 +46,14 @@ Finder で `AI Work Hub Local.app` をユーザーの `~/Applications` フォル
 
 アプリはセッション識別子、タイトル、フォルダ、状態、メモやタスクを Mac 内の SQLite に保存します。通常の収集では会話本文を保存しません。セッション詳細の「最後のプロンプト」は、選択中のセッションのローカル履歴から利用者の入力を一時的に読み取ります。本文はアプリの DB やバックアップに保存しません。保存先は `~/Library/Application Support/jp.logicraft.aiworkhub.local/` です。連携の設定先は `~/.codex/hooks.json` と `~/.claude/settings.json` です。Issue に設定ファイル、実際の作業履歴や認証情報を貼らないでください。
 
+## デスクトップで会話を開く
+
+セッション詳細の「デスクトップで開く」で、該当する会話を Codex または Claude で開けます。ターミナルで再開する場合は「CLIで開く」を選びます。
+
+一覧と次回メモでは行にポインターを合わせるか Tab キーで移動すると、コピーの左にモニターのボタンが表示されます。メニューバーとミニ表示では常に表示されます。モニターを押しても本体の選択、未読、作業の固定は変わりません。対象は収集中のプロジェクトにある、対応する形式のセッション ID を持つ会話です。単独のタスクには表示されません。
+
+macOS に登録されたアプリへ URL でセッション ID だけを渡します。アプリのバージョンや履歴の状態によっては会話が表示されない場合があります。その場合は詳細の「CLIで開く」をお試しください。
+
 ## タイトルをコピーする
 
 重なった四角のボタンを押すと、省略されている部分を含むタイトル全文をコピーできます。本体のセッション詳細では常に表示します。本体のセッション一覧やタスクでは、行にポインターを合わせるか、Tab キーで移動すると表示します。
@@ -107,6 +115,7 @@ Finder で `AI Work Hub Local.app` をユーザーの `~/Applications` フォル
 ```sh
 node scripts/offline.cjs
 node scripts/desktop-e2e.cjs
+node scripts/open-desktop-e2e.cjs
 node scripts/running-e2e.cjs
 node scripts/unread-e2e.cjs
 node scripts/grouping-e2e.cjs

@@ -2,6 +2,7 @@
 const {
   Tray,
   clipboard,
+  shell,
   nativeImage,
   BrowserWindow,
   ipcMain,
@@ -13,6 +14,7 @@ const fs = require("node:fs");
 const { randomUUID } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { projectDesktop } = require("./desktop-state.cjs");
+const { openDesktop } = require("./resume.cjs");
 const { rootFor } = require("./discovery.cjs");
 const channel = "jp.logicraft.aiworkhub.local:desktop";
 const page = pathToFileURL(path.join(__dirname, "desktop.html")).href;
@@ -223,13 +225,30 @@ function createDesktop({ dir, db, show, showSession, changed }) {
       resizeMini(folded ? 40 : Math.max(80, height));
       return;
     }
-    const { state } = read();
+    const snapshot = db.snapshot();
+    const config = rootFor(dir);
+    const { state } = projectDesktop(snapshot, config, prefs);
     if (
       kind === "mini" &&
-      !["state", "pin", "mini", "show", "taskStatus", "copyTitle"].includes(op)
+      ![
+        "state",
+        "pin",
+        "mini",
+        "show",
+        "taskStatus",
+        "copyTitle",
+        "openDesktop",
+      ].includes(op)
     )
       throw Error("拒否");
     switch (op) {
+      case "openDesktop":
+        if (
+          !state.choices.some((item) => item.sessionId === args.id) &&
+          !(kind === "panel" && state.rows.some((row) => row.id === args.id))
+        )
+          throw Error("対象外です");
+        return openDesktop(snapshot, config, args, shell);
       case "copyTitle": {
         const { text } = args;
         if (

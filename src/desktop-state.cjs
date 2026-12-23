@@ -1,10 +1,12 @@
 "use strict";
 const sessionLabel = require("./session-label.js");
+const { desktopProvider, activeProjects } = require("./resume.cjs");
+function launchTarget(s) {
+  return { sessionId: s?.id ?? null, desktopProvider: desktopProvider(s) };
+}
 function projectDesktop(snapshot, config, prefs = {}) {
   const projects = new Map(snapshot.projects.map((p) => [p.id, p.name]));
-  const paused = new Set(config?.paused || []);
-  const active = (id) =>
-    config?.mode === "registered" && projects.has(id) && !paused.has(id);
+  const active = activeProjects(snapshot, config);
   const linked = new Set([
     ...snapshot.tasks.map((t) => t.sessionId),
     ...snapshot.completedNext.map((n) => n.sessionId),
@@ -12,7 +14,7 @@ function projectDesktop(snapshot, config, prefs = {}) {
   ]);
   const sessions = snapshot.sessions.filter(
     (s) =>
-      active(s.sourceProjectId ?? s.projectId) &&
+      active.has(s.sourceProjectId ?? s.projectId) &&
       (s.provider !== "codex" ||
         s.kind !== "normal" ||
         !s.lastObservedAt ||
@@ -32,10 +34,11 @@ function projectDesktop(snapshot, config, prefs = {}) {
     .filter(
       (t) =>
         t.status !== "done" &&
-        (t.projectId == null || active(t.projectId)) &&
+        (t.projectId == null || active.has(t.projectId)) &&
         (!t.sessionId || sessionsById.has(t.sessionId)),
     )
     .map((t) => ({
+      ...launchTarget(sessionsById.get(t.sessionId)),
       key: "task:" + t.id,
       revision: t.revision,
       status: t.status,
@@ -55,6 +58,7 @@ function projectDesktop(snapshot, config, prefs = {}) {
   for (const s of recent)
     for (const n of s.nextItems)
       choices.push({
+        ...launchTarget(s),
         key: "next:" + s.id + ":" + n.id,
         title: n.text,
         sessionTitle: sessionLabel(s),
@@ -91,6 +95,7 @@ function projectDesktop(snapshot, config, prefs = {}) {
           : null;
       return (
         kind && {
+          ...launchTarget(s),
           id: s.id,
           title: sessionLabel(s),
           projectId: s.projectId,
@@ -128,7 +133,7 @@ function projectDesktop(snapshot, config, prefs = {}) {
       choices,
       groups,
       projectOptions: snapshot.projects
-        .filter((p) => active(p.id))
+        .filter((p) => active.has(p.id))
         .map(({ id, name }) => ({ projectId: id, project: name })),
       rows,
       runningByAI,

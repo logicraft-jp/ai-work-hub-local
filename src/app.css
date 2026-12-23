@@ -1383,24 +1383,22 @@ nav .unreadCount {
 .detailTitle > .titleCopy {
   margin-top: 4px;
 }
-.row > .titleCopy,
-.memoSessionTitle > .titleCopy,
+.row > :is(.titleCopy, .desktopOpen),
+.memoSessionTitle > :is(.titleCopy, .desktopOpen),
 .task > .titleCopy {
   opacity: 0;
   flex-shrink: 0;
 }
-.row:hover > .titleCopy,
-.row:focus-within > .titleCopy,
-.memoSessionTitle:hover > .titleCopy,
-.memoSessionTitle:focus-within > .titleCopy,
+.row:is(:hover, :focus-within) > :is(.titleCopy, .desktopOpen),
+.memoSessionTitle:is(:hover, :focus-within) > :is(.titleCopy, .desktopOpen),
 .task:hover > .titleCopy,
 .task:focus-within > .titleCopy,
 .titleCopy.copied {
   opacity: 1;
 }
 @media (hover: none) {
-  .row > .titleCopy,
-  .memoSessionTitle > .titleCopy,
+  .row > :is(.titleCopy, .desktopOpen),
+  .memoSessionTitle > :is(.titleCopy, .desktopOpen),
   .task > .titleCopy {
     opacity: 1;
   }

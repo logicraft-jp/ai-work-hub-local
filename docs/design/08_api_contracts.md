@@ -53,3 +53,7 @@ UI-017 ミニ専用 taskStatus({key, revision, status}) は現在の未完了タ
 ## UI-020
 
 本体専用 lastPrompt({id}) は内部セッション ID から収集元・範囲を照合し、取得前後とも許可された場合だけ最新の利用者テキスト（string）を返す。履歴なし・対象外・取得失敗は null。引数不正は操作エラー。状態通知や既読変更はしない。
+
+## UI-021 デスクトップ起動
+
+両画面の openDesktop は内部セッション id のみを受け付ける。常駐画面は現在の表示候補に限定。main で登録・収集元の停止状態、provider と namespace の一致、UUID を再確認し codex://threads/{UUID} または claude://resume?session={UUID} を開く。本文・フォルダは渡さない。失敗は既存の各 IPC の失敗形式で通知し、CLI を自動実行しない。

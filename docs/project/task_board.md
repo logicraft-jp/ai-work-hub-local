@@ -32,3 +32,4 @@
 | UI-018 | Done | P1 | UI | renderer | 3画面でタイトルをコピー | UI-017 | [個票](tasks/UI-018_copy_title.md) |
 | UI-019 | Done | P1 | UI | desktop | メニューとミニからセッション名をコピー | UI-018 | [個票](tasks/UI-019_session_copy.md) |
 | UI-020 | Done | P1 | UI | sessions | 最後のプロンプト表示 | UI-019 | [個票](tasks/UI-020_prompt.md) |
+| UI-021 | Done | P1 | UI | sessions | デスクトップで会話を開く | UI-020 | [個票](tasks/UI-021_open_desktop.md) |

@@ -41,3 +41,42 @@ document.addEventListener(
   },
   true,
 );
+
+function desktopOpenButton(item, full = false) {
+  if (!item?.desktopProvider) return "";
+  const name = item.desktopProvider === "codex" ? "Codex" : "Claude";
+  return `<button type="button" class="desktopOpen ${full ? "primary" : ""}" data-open-desktop="${esc(item.sessionId || item.id)}" title="${name}で開く" aria-label="${name}で開く">${full ? "デスクトップで開く" : ""}</button>`;
+}
+document.addEventListener(
+  "click",
+  async (event) => {
+    const button = event.target.closest("button[data-open-desktop]");
+    if (!button) return;
+    event.stopPropagation();
+    event.preventDefault();
+    const status = document.getElementById("titleCopyStatus");
+    clearTimeout(copyTimers.get(status));
+    button.disabled = true;
+    try {
+      const args = { id: button.dataset.openDesktop };
+      if (window.desktop) await window.desktop.call("openDesktop", args);
+      else if (!(await window.hub.call("openDesktop", args)).ok) throw Error();
+      status.textContent = "";
+      status.classList.remove("failed");
+    } catch {
+      status.textContent =
+        "デスクトップで開けませんでした。アプリのインストールとセッションを確認してください。";
+      status.classList.add("failed");
+      copyTimers.set(
+        status,
+        setTimeout(() => {
+          status.textContent = "";
+          status.classList.remove("failed");
+        }, 5000),
+      );
+    } finally {
+      button.disabled = false;
+    }
+  },
+  true,
+);

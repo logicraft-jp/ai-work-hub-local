@@ -15,6 +15,7 @@ const fs = require("node:fs"),
 const { pathToFileURL } = require("node:url");
 const invitations = require("./invite.cjs"),
   skills = require("./skill-install.cjs");
+const resume = require("./resume.cjs");
 const discovery = require("./discovery.cjs");
 const entry = pathToFileURL(path.join(__dirname, "index.html")).href;
 const channel = "jp.logicraft.aiworkhub.local:";
@@ -281,6 +282,12 @@ if (!app.requestSingleInstanceLock()) {
         return desktop.toggle();
       case "state": {
         const snap = db.snapshot();
+        const discoveryRoot = discovery.rootFor(dir);
+        const active = resume.activeProjects(snap, discoveryRoot);
+        for (const s of snap.sessions)
+          s.desktopProvider = active.has(s.sourceProjectId ?? s.projectId)
+            ? resume.desktopProvider(s)
+            : null;
         return {
           ...snap,
           invite: inbox.first(snap.projects),
@@ -290,7 +297,7 @@ if (!app.requestSingleInstanceLock()) {
             claude: skills.status("claude"),
           },
           setup: diagnostics.state(),
-          discoveryRoot: discovery.rootFor(dir),
+          discoveryRoot,
           dir,
           scanning,
           historyStatus,
@@ -501,8 +508,15 @@ if (!app.requestSingleInstanceLock()) {
         }
         return reports;
       }
+      case "openDesktop":
+        return resume.openDesktop(
+          db.snapshot(),
+          discovery.rootFor(dir),
+          a,
+          shell,
+        );
       case "open":
-        return require("./resume.cjs").openConversation(
+        return resume.openConversation(
           db.snapshot().sessions.find((s) => s.id === a.id),
           dir,
           shell,

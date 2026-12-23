@@ -548,7 +548,7 @@ function unreadDot(s) {
   return s.unread ? '<span class="unreadDot" aria-hidden="true"></span>' : "";
 }
 function nextRow(s) {
-  return `<div class="memoGroup ${s.id === selected ? "current" : ""}"><div class="memoSessionTitle">${btn("session", `${unreadDot(s)}${unreadBadge(s)}<b>${esc(label(s))}</b><div>${ai(s.provider)} · ${projectLabel(s.projectId)}</div>${s.status === "running" ? runningBadge(s) : ""}`, "", "session", s.id)}${titleCopyButton(label(s))}</div>${checklist(s)}</div>`;
+  return `<div class="memoGroup ${s.id === selected ? "current" : ""}"><div class="memoSessionTitle">${btn("session", `${unreadDot(s)}${unreadBadge(s)}<b>${esc(label(s))}</b><div>${ai(s.provider)} · ${projectLabel(s.projectId)}</div>${s.status === "running" ? runningBadge(s) : ""}`, "", "session", s.id)}${desktopOpenButton(s)}${titleCopyButton(label(s))}</div>${checklist(s)}</div>`;
 }
 function noteEditor(s) {
   return `<div class="line wrap memoTitle"><strong>次回メモ</strong><span class="spacer"></span>${historyLink(s.id)}${btn("addNext", "追加", "plus", "accent", s.id)}</div>
@@ -612,7 +612,7 @@ function sessionRow(s) {
                 ? "（親子関係を確認できません）"
                 : "")
         : "";
-  return `<div class="sessionTree depth-${Math.min(s.treeDepth || 0, 4)}"><div class="row ${s.id === selected ? "current" : ""}"><input aria-label="${esc(label(s))}を選択" type="checkbox" data-mark="${s.id}" ${marks.has(s.id) ? "checked" : ""}>${btn("session", `${unreadBadge(s)}<b>${esc(label(s))}</b><div>${ai(s.provider)}　·　${projectLabel(s.projectId)}${type}</div><div class="line sessionStatus">${badge(s)}<time>${when(s.lastObservedAt || s.sourceUpdatedAt)}${unreadDot(s)}</time></div>`, "", "session", s.id)}${titleCopyButton(label(s))}</div>${nested}</div>`;
+  return `<div class="sessionTree depth-${Math.min(s.treeDepth || 0, 4)}"><div class="row ${s.id === selected ? "current" : ""}"><input aria-label="${esc(label(s))}を選択" type="checkbox" data-mark="${s.id}" ${marks.has(s.id) ? "checked" : ""}>${btn("session", `${unreadBadge(s)}<b>${esc(label(s))}</b><div>${ai(s.provider)}　·　${projectLabel(s.projectId)}${type}</div><div class="line sessionStatus">${badge(s)}<time>${when(s.lastObservedAt || s.sourceUpdatedAt)}${unreadDot(s)}</time></div>`, "", "session", s.id)}${desktopOpenButton(s)}${titleCopyButton(label(s))}</div>${nested}</div>`;
 }
 function list(items) {
   const heading = nav.find((n) => n[0] === view)?.[1] || project(view);
@@ -907,7 +907,7 @@ function panel(s) {
   if (!s)
     return '<article class="empty">セッションを選択してください</article>';
   const d = drafts.get(s.id) || s.notes;
-  return `<article class="scroll"><div class="line top wrap">${btn("back", "一覧", "arrow-left", "back")}${badge(s)}${s.unread ? btn("markRead", "既読にする", "mail-open", "subtle") : ""}<span class="spacer"></span>${s.namespace === s.provider ? btn("open", "元の会話を開く", "external-link") : ""}</div>
+  return `<article class="scroll"><div class="line top wrap">${btn("back", "一覧", "arrow-left", "back")}${badge(s)}${s.unread ? btn("markRead", "既読にする", "mail-open", "subtle") : ""}<span class="spacer"></span>${s.namespace === s.provider ? desktopOpenButton(s, true) + btn("open", "CLIで開く", "square-terminal") : ""}</div>
  <div class="detailTitle"><h1>${esc(label(s))}</h1>${titleCopyButton(label(s))}</div><p>${ai(s.provider)}　·　${s.lastObservedAt ? "最終観測　" + when(s.lastObservedAt) : "履歴の更新　" + when(s.sourceUpdatedAt)}</p>
  <p>作業フォルダ　${esc(s.folder)}</p>
  ${s.kind === "subagent" ? `<p>サブエージェント${s.parentSessionId && find(s.parentSessionId) ? " · " + btn("related", "親の会話を開く", "", "link", s.parentSessionId) : " · 親の記録なし"}</p>` : s.kind === "exec" ? "<p>コマンド実行</p>" : ""}
