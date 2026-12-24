@@ -250,16 +250,14 @@ async function refresh() {
       message("このセッションは現在表示できません。", true);
       return;
     }
-    navigate("unread", row.id);
+    const destination = target.view === "all" ? "all" : "unread";
+    navigate(destination, row.id);
     if (selected === row.id) {
       $(".current .session")?.scrollIntoView({ block: "nearest" });
       $("main article").scrollTop = 0;
       await markRead(row, target.statusRevision);
-      if (selected === row.id && view === "unread" && detail) {
-        const heading = $("main article h1");
-        heading.tabIndex = -1;
-        heading.focus({ preventScroll: true });
-      }
+      if (selected === row.id && view === destination && detail)
+        $("#sessionHeading").focus({ preventScroll: true });
     }
     return;
   }
@@ -926,7 +924,7 @@ function panel(s) {
     return '<article class="empty">セッションを選択してください</article>';
   const d = drafts.get(s.id) || s.notes;
   return `<article class="scroll"><div class="line top wrap">${btn("back", "一覧", "arrow-left", "back")}${badge(s)}${s.unread ? btn("markRead", "既読にする", "mail-open", "subtle") : ""}<span class="spacer"></span>${s.namespace === s.provider ? desktopOpenButton(s, true) + btn("open", "CLIで開く", "square-terminal") : ""}</div>
- <div class="detailTitle"><h1>${esc(label(s))}</h1>${titleCopyButton(label(s))}</div><p>${ai(s.provider)}　·　${s.lastObservedAt ? "最終観測　" + when(s.lastObservedAt) : "履歴の更新　" + when(s.sourceUpdatedAt)}</p>
+ <div class="detailTitle"><h1 id="sessionHeading" tabindex="-1">${esc(label(s))}</h1>${titleCopyButton(label(s))}</div><p>${ai(s.provider)}　·　${s.lastObservedAt ? "最終観測　" + when(s.lastObservedAt) : "履歴の更新　" + when(s.sourceUpdatedAt)}</p>
  <p>作業フォルダ　${esc(s.folder)}</p>
  ${s.kind === "subagent" ? `<p>サブエージェント${s.parentSessionId && find(s.parentSessionId) ? " · " + btn("related", "親の会話を開く", "", "link", s.parentSessionId) : " · 親の記録なし"}</p>` : s.kind === "exec" ? "<p>コマンド実行</p>" : ""}
  <details id="rename"><summary>${!s.displayName && !s.title ? "タイトル取得待ち · " : ""}表示名を編集</summary><p>取得名　${esc(s.title || "未命名")}<br>${esc(s.nativeId)}${s.archived ? " · アーカイブ済み" : ""}</p><div class="line"><input id="name" placeholder="空欄で取得名に戻す" value="${esc(s.displayName)}">${btn("rename", "反映")}</div></details>

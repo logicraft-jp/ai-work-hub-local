@@ -398,6 +398,15 @@ header strong img,
 .sessionLink:hover .title {
   color: var(--accent);
 }
+.miniItem .sessionLink {
+  flex: 1;
+  min-width: 0;
+  margin: 0 -4px;
+  padding: 2px 20px 2px 4px;
+}
+.miniItem .sessionLink > img {
+  right: 2px;
+}
 
 .returnWork {
   padding: 0 12px 12px;

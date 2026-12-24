@@ -123,9 +123,16 @@ function miniItem(item) {
         <option value="done">完了</option>
       </select>`
     : `<span class="kind" data-kind="${esc(label)}">${esc(label)}</span>`;
+  const title = esc(item.title);
+  const workTitle = item.sessionId
+    ? `<button type="button" class="sessionLink" data-op="openWorkSession" data-key="${esc(item.key)}" data-id="${esc(item.sessionId)}"
+        title="${title}&#10;AI Work Hub で詳細を開く（${esc(item.sessionTitle)}）" aria-label="${title}のセッション詳細を AI Work Hub で開く">
+        <span class="title">${title}</span>${icon("chevron-right")}
+      </button>`
+    : `<div class="title" title="${title}">${title}</div>`;
   return `<div class="miniItem">
     ${kind}
-    <div class="title" title="${esc(item.title)}">${esc(item.title)}</div>
+    ${workTitle}
     ${desktopOpenButton(item)}${sessionCopyButton(item.sessionTitle)}
     ${pinned ? '<span aria-label="固定中" title="固定中">' + icon("pin") + "</span>" : ""}
   </div>`;
@@ -422,7 +429,7 @@ async function call(op, args = {}) {
     error.textContent = "";
   } catch {
     if (version === generation) {
-      if (op === "taskStatus") await call("state");
+      if (op === "taskStatus" || op === "openWorkSession") await call("state");
       error.textContent = "操作できませんでした。もう一度お試しください。";
     }
   }
@@ -471,6 +478,8 @@ app.addEventListener("click", (event) => {
     return call("pin", {
       key: state.pin === button.dataset.key ? null : button.dataset.key,
     });
+  if (op === "openWorkSession")
+    return call(op, { key: button.dataset.key, id: button.dataset.id });
   if (op === "openSession")
     return call(op, {
       id: button.dataset.id,

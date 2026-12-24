@@ -36,3 +36,4 @@
 | UI-022 | Done | P1 | UI | sessions | セッション状態のデスクトップ通知 | None | [個票](tasks/UI-022_status_notifications.md) |
 | UI-023 | Done | P1 | UI | desktop | Macの通知許可を案内する | UI-022 | [個票](tasks/UI-023_notification_permission.md) |
 | UI-024 | Done | P1 | UI | renderer | タスクの所属と関連セッション | UI-007 | [個票](tasks/UI-024_task_links.md) |
+| UI-025 | Done | P1 | UI | desktop | ミニの作業から本体の関連セッション詳細を開く | UI-012, UI-019, UI-024 | [個票](tasks/UI-025_mini_detail.md) |

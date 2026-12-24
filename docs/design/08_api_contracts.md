@@ -59,3 +59,7 @@ UI-017 ミニ専用 taskStatus({key, revision, status}) は現在の未完了タ
 両画面の openDesktop は内部セッション id のみを受け付ける。常駐画面は現在の表示候補に限定。main で登録・収集元の停止状態、provider と namespace の一致、UUID を再確認し codex://threads/{UUID} または claude://resume?session={UUID} を開く。本文・フォルダは渡さない。失敗は既存の各 IPC の失敗形式で通知し、CLI を自動実行しない。
 
 UI-024 本体の task は関連を変更する場合に projectId と sessionId を同時に指定し、関連先の現在の所属と照合する。linkTasks は {sessionId, projectId, tasks: [{id, expectedRevision}]} を受け、同一所属または未所属の未関連タスクだけを一括更新し {ok:true} を返す。空・重複・競合・所属不一致では全件変更せず操作エラーとする。
+
+## UI-025 ミニから本体への移動
+
+ミニ専用の openWorkSession({key,id}) は最新の作業候補のキーと関連先セッション ID の両方を照合する。未関連、付け替え、候補外、送信元違いは拒否する。成功時は本体へ {id,statusRevision,view:"all"} を送り、ミニへ現在の state を返す。版は main が移動要求時のセッションから取得する。パネル専用の openSession は変更しない。

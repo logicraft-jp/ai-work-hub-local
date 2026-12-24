@@ -14,7 +14,7 @@ Electron の UI、保存結果、収集結果の表示を変更するタスク�
 | 状態通知 | `node scripts/notifications-e2e.cjs` | Notification.show を置換し、初期抑制、2社の短時間の遷移、クリック、停止を匿名データで確認。OS バナーは送信しない。 |
 | デスクトップで開く | `node scripts/open-desktop-e2e.cjs` | 本体・メニュー・ミニの起動先、既読・固定維持、失敗表示。外部起動はモックに置換。 |
 | タイトルのコピー | `node scripts/title-copy-e2e.cjs` | 本体・ミニ・メニューの全文コピー、表示、既読・固定維持、IPC 拒否と失敗表示。書き込み先はテスト用に置換 |
-| ミニ表示 | `node scripts/mini-e2e.cjs` | プロジェクト別の件数、状態変更・競合・完了時の固定解除、個別・全体の開閉、固定、スクロール、サイズ指定の検証 |
+| ミニ表示 | `node scripts/mini-e2e.cjs` | プロジェクト別の件数、状態変更・競合・完了時の固定解除、個別・全体の開閉、固定、スクロール、サイズ指定、関連作業から本体詳細への移動・既読・誤った関連先の拒否 |
 | 戻る作業 | `node scripts/panel-e2e.cjs` | 単一・複数、検索、空状態、固定、未読5件の同時表示とスクロール |
 | 常駐表示 | `node scripts/desktop-e2e.cjs` | 処理中の集計と開閉、競合時の保護、固定、折りたたみ、再起動、収集停止・再開、IPC |
 | Codex の履歴確認 | `node scripts/pending-e2e.cjs` | 既存・新規の保留、件数、任意表示、履歴取得後の復帰 |

@@ -56,7 +56,8 @@ async function run() {
         timeout: 30000,
       })
       .toBe(true);
-    const main = app.windows().find((p) => p.url().endsWith("index.html"));
+    let main = app.windows().find((p) => p.url().endsWith("index.html"));
+    main.on("pageerror", (e) => errors.push(e.message));
     await main.locator("#desktopPanel").click();
     await expect
       .poll(() => app.windows().some((p) => p.url().endsWith("#panel")))
@@ -70,6 +71,10 @@ async function run() {
     const mini = app.windows().find((p) => p.url().endsWith("#mini"));
     await mini.waitForLoadState("domcontentloaded");
     mini.on("pageerror", (e) => errors.push(e.message));
+    await app.evaluate(({ shell }) => {
+      globalThis.miniExternalUrls = [];
+      shell.openExternal = async (url) => globalThis.miniExternalUrls.push(url);
+    });
     const state = () => mini.evaluate(() => window.desktop.call("state"));
     const initial = await state();
     assert.equal(initial.groups.length, 3);
@@ -183,9 +188,141 @@ async function run() {
     const last = db.snapshot().tasks.at(-1);
     assert.equal(last.title, pin.title);
     assert.equal(last.status, "done");
+    // Opening a related work item uses the Hub detail, including read sessions.
+    db.action("inventory", {
+      provider: "codex",
+      path: projects[0].path,
+      items: [
+        { id: "11111111-1111-4111-8111-111111111111", title: "配送条件の整理" },
+        { id: "mini-other", title: "別の確認作業" },
+      ],
+    });
+    const target = db
+      .snapshot()
+      .sessions.find((s) => s.title === "配送条件の整理");
+    const other = db
+      .snapshot()
+      .sessions.find((s) => s.nativeId === "mini-other");
+    const linkedId = db.action("task", {
+      projectId: projects[0].id,
+      sessionId: target.id,
+      title: "配送条件をまとめる",
+      status: "doing",
+    }).id;
+    const linkedKey = "task:" + linkedId;
+    const openArgs = { key: linkedKey, id: target.id };
+    const openWork = (page, args) =>
+      page.evaluate(
+        (data) => window.desktop.call("openWorkSession", data),
+        args,
+      );
+    await mini.evaluate(
+      (key) => window.desktop.call("pin", { key }),
+      linkedKey,
+    );
+    const linkedButton = mini.locator(
+      '[data-op=openWorkSession][data-key="' + linkedKey + '"]',
+    );
+    await expect(linkedButton).toHaveText(/配送条件をまとめる/);
+    await expect(
+      mini.locator(`[data-open-desktop="${target.id}"]`),
+    ).toBeVisible();
+    await expect(
+      mini.locator(".miniItem .title").filter({ hasText: "送料を直す" }),
+    ).toBeVisible();
+    await expect(
+      mini
+        .locator(".miniItem")
+        .filter({ hasText: "送料を直す" })
+        .locator("[data-op=openWorkSession]"),
+    ).toHaveCount(0);
+    await assert.rejects(openWork(panel, openArgs), /拒否/);
+    await assert.rejects(openWork(mini, { ...openArgs, key: "task:missing" }));
+    await assert.rejects(openWork(mini, { ...openArgs, id: other.id }));
+    const unlinked = (await state()).choices.find(
+      (c) => c.title === "送料を直す",
+    );
+    await assert.rejects(openWork(mini, { key: unlinked.key, id: target.id }));
+
+    const beforeTask = db.snapshot().tasks.find((t) => t.id === linkedId);
+    db.action("markUnread", { id: target.id });
+    db.action("markUnread", { id: other.id });
+    await main.locator('nav [data-id="all"]').click();
+    await main.locator("#query").fill("見つからない検索");
+    await main.locator("#filter").selectOption("claude");
+    await linkedButton.click();
+    await expect(main.locator("main.detail article h1")).toHaveText(
+      "配送条件の整理",
+    );
+    await expect(main.locator("#query")).toHaveValue("");
+    await expect(main.locator("#filter")).toHaveValue("");
+    await expect(main.locator("main.detail article h1")).toBeFocused();
+    await expect
+      .poll(() => db.snapshot().sessions.find((s) => s.id === target.id).unread)
+      .toBe(false);
+    assert.equal(
+      db.snapshot().sessions.find((s) => s.id === other.id).unread,
+      true,
+    );
+    assert.equal((await state()).pin, linkedKey);
+    assert.deepEqual(
+      db.snapshot().tasks.find((t) => t.id === linkedId),
+      beforeTask,
+    );
+    await main.screenshot({ path: path.join(root, "mini-detail-normal.png") });
+    await mini.screenshot({ path: path.join(root, "mini-detail-links.png") });
+
+    // Keyboard activation also opens a next memo whose session is already read.
+    const noteButton = mini.locator(
+      '[data-op=openWorkSession][data-key="' + note.key + '"]',
+    );
+    await expect(noteButton).toHaveText(/離島の条件を調べる/);
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().endsWith("index.html"))
+        .setSize(480, 600),
+    );
+    await main.locator('[data-action="back"]').click();
+    await expect(main.locator("main.detail article h1")).toHaveCount(0);
+    await noteButton.focus();
+    await noteButton.press("Enter");
+    await expect(main.locator("main.detail article h1")).toHaveText(
+      "配送の見直し",
+    );
+    await expect(main.locator("main.detail article h1")).toBeFocused();
+    await main.screenshot({ path: path.join(root, "mini-detail-narrow.png") });
+    await main.locator('[data-action="back"]').click();
+    await expect(main.locator(".listhead h1")).toContainText("すべて");
+
+    await main.close();
+    await linkedButton.click();
+    await expect
+      .poll(() => app.windows().some((p) => p.url().endsWith("index.html")))
+      .toBe(true);
+    main = app.windows().find((p) => p.url().endsWith("index.html"));
+    main.on("pageerror", (e) => errors.push(e.message));
+    await expect(main.locator("main.detail article h1")).toHaveText(
+      "配送条件の整理",
+    );
+    await expect(main.locator("main.detail article h1")).toBeFocused();
+    assert.equal((await state()).pin, linkedKey);
+    assert.deepEqual(
+      db.snapshot().tasks.find((t) => t.id === linkedId),
+      beforeTask,
+    );
+    assert.deepEqual(await app.evaluate(() => globalThis.miniExternalUrls), []);
+
+    // A stale association must never open the session formerly linked to a task.
+    db.action("task", {
+      id: linkedId,
+      expectedRevision: beforeTask.revision,
+      projectId: projects[0].id,
+      sessionId: other.id,
+    });
+    await assert.rejects(openWork(mini, openArgs));
     assert.deepEqual(errors, []);
     console.log(
-      "PASS grouped mini initial expansion, toggles, fold state, todo-only project, pin isolation and screenshots",
+      "PASS grouped mini, task status, Hub detail links, read isolation, keyboard, recreated main, IPC rejection and screenshots",
     );
   } finally {
     if (app) await app.close();

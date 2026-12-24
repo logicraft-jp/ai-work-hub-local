@@ -237,6 +237,7 @@ function createDesktop({ dir, db, show, showSession, changed }) {
         "show",
         "taskStatus",
         "copyTitle",
+        "openWorkSession",
         "openDesktop",
       ].includes(op)
     )
@@ -292,6 +293,19 @@ function createDesktop({ dir, db, show, showSession, changed }) {
         save({ mini: args.enabled });
         syncMini();
         break;
+      case "openWorkSession": {
+        if (kind !== "mini") throw Error("拒否");
+        const work = state.choices.find((item) => item.key === args.key);
+        if (!work?.sessionId || work.sessionId !== args.id)
+          throw Error("対象外です");
+        const session = snapshot.sessions.find((s) => s.id === work.sessionId);
+        showSession({
+          id: session.id,
+          statusRevision: session.statusRevision,
+          view: "all",
+        });
+        break;
+      }
       case "openSession":
       case "markRead": {
         const row = state.rows.find(
