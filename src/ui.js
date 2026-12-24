@@ -236,6 +236,7 @@ async function refresh() {
   }
   state = { ...data, sessions: visibleSessions(data) };
   assignProjectColors(data.projects);
+  resetMissingTargets();
   if (pendingSession && !$("dialog[open]") && !taskDrag) {
     const target = pendingSession;
     pendingSession = null;
@@ -647,7 +648,9 @@ taskEditText.addEventListener("input", () => {
 });
 function closeTaskEditor() {
   taskEditDialog.close();
-  $(`[data-action="editTask"][data-id="${CSS.escape(taskEdit.id)}"]`)?.focus();
+  $(
+    `[data-action="editTask"][data-id="${CSS.escape(taskEdit.original.id)}"]`,
+  )?.focus();
 }
 async function saveTask() {
   if (savingTask || !taskEditDialog.open) return;
@@ -656,13 +659,21 @@ async function saveTask() {
     taskEditError.textContent = "タスク名を入力してください。";
     return taskEditText.focus();
   }
+  if (!confirmTaskChange()) return;
   savingTask = true;
   taskEditText.readOnly = true;
   const buttons = taskEditDialog.querySelectorAll("button");
   for (const button of buttons) button.disabled = true;
   try {
     try {
-      await call("task", { ...taskEdit, title });
+      const { original, projectId, sessionId } = taskEdit;
+      await call("task", {
+        id: original.id,
+        expectedRevision: original.revision,
+        title,
+        projectId,
+        sessionId,
+      });
     } catch {
       taskEditError.textContent =
         "保存できませんでした。タスクが変更または削除された可能性があります。入力内容をコピーしてから、タスクを開き直してください。";
@@ -696,18 +707,27 @@ function taskOrder(grip) {
   return {
     sessionId: view === "tasks" ? null : selected,
     expectedIds,
+    allIds: view === "tasks" ? state.tasks.map((t) => t.id) : null,
     row,
     from: expectedIds.indexOf(row.dataset.taskId),
   };
 }
-async function moveTask({ sessionId, expectedIds, from }, to) {
+async function moveTask({ sessionId, expectedIds, allIds, from }, to) {
   if (savingOrder || from === to || to < 0 || to >= expectedIds.length) return;
   const ids = [...expectedIds];
   const [id] = ids.splice(from, 1);
   ids.splice(to, 0, id);
   savingOrder = true;
   try {
-    await call("reorderTasks", { sessionId, expectedIds, ids });
+    if (allIds && expectedIds.length !== allIds.length) {
+      const visible = new Set(expectedIds);
+      let index = 0;
+      await call("reorderTasks", {
+        sessionId,
+        expectedIds: allIds,
+        ids: allIds.map((key) => (visible.has(key) ? ids[index++] : key)),
+      });
+    } else await call("reorderTasks", { sessionId, expectedIds, ids });
   } finally {
     try {
       await refresh();
@@ -820,22 +840,20 @@ document.addEventListener("lostpointercapture", (e) => {
 });
 window.addEventListener("blur", stopTaskDrag);
 function taskList(s) {
-  const tasks = state.tasks.filter((t) => !s || t.sessionId === s.id);
-  return `<div class="line"><textarea id="newTask" aria-label="タスク名" placeholder="タスク名（Enter で改行、⌘+Enter で追加）" maxlength="1000" rows="2"></textarea>${btn("addTask", "追加", "plus")}</div>${tasks
+  const tasks = state.tasks.filter((t) =>
+    s ? t.sessionId === s.id : taskMatches(t),
+  );
+  return `${taskComposer(s)}${!s && !tasks.length ? '<p class="empty">該当するタスクがありません</p>' : ""}${tasks
     .map(
       (t) =>
-        `<div class="line task" data-task-id="${esc(t.id)}"><button type="button" class="taskGrip" id="grip-${esc(t.id)}" aria-label="タスクを並べ替え" title="ドラッグまたは上下キーで並べ替え" ${tasks.length < 2 ? "disabled" : ""}>${icon("grip-vertical")}</button><select aria-label="タスクの状態" data-progress="${t.id}">${[
-          ["todo", "未着手"],
-          ["doing", "進行中"],
-          ["done", "完了"],
-        ]
+        `<div class="line task" data-task-id="${esc(t.id)}"><button type="button" class="taskGrip" id="grip-${esc(t.id)}" aria-label="タスクを並べ替え" title="ドラッグまたは上下キーで並べ替え" ${tasks.length < 2 ? "disabled" : ""}>${icon("grip-vertical")}</button><select aria-label="タスクの状態" data-progress="${t.id}">${taskStates
           .map(
             ([v, l]) =>
               `<option value="${v}" ${v === t.status ? "selected" : ""}>${l}</option>`,
           )
           .join(
             "",
-          )}</select><div class="${t.status === "done" ? "done" : ""}"><span class="taskTitle">${esc(t.title)}</span><small>${projectLabel(t.projectId)}${s && s.projectId !== t.projectId ? " · 所属が異なります" : ""}</small></div>${titleCopyButton(t.title)}${!s && t.sessionId ? btn("related", esc(label(find(t.sessionId))), "", "link", t.sessionId) : ""}${btn("editTask", "編集", "", "", t.id)}${btn("deleteTask", "削除", "", "danger", t.id)}</div>`,
+          )}</select><div class="${t.status === "done" ? "done" : ""}"><span class="taskTitle">${esc(t.title)}</span><small>${t.projectId ? projectLabel(t.projectId) : "未所属"}${s && s.projectId !== t.projectId ? " · 所属が異なります" : ""}</small></div>${titleCopyButton(t.title)}${!s ? taskRelation(t) : ""}${btn("editTask", "編集", s ? "" : "pencil", "", t.id)}${btn("deleteTask", "削除", "", "danger", t.id)}</div>`,
     )
     .join("")}`;
 }
@@ -915,7 +933,7 @@ function panel(s) {
  <div class="line assignment">所属<select id="project">${options(s.projectId)}</select><small>${s.assignmentMode === "manual" ? "手動" : "自動"}</small><span class="spacer"></span>${s.attention ? btn("review", "確認済みにする", "check", "accent", s.resultRevision) : ""}</div>
  ${promptSection(s)}<hr><form><label>自由メモ<textarea id="free" placeholder="気づいたことや判断の理由">\n${esc(d.free)}</textarea></label>
  <div class="line"><small>${drafts.has(s.id) ? "未保存" : s.noteRevision ? "保存済み · 第" + s.noteRevision + "版" : "この Mac にのみ保存"}</small><span class="spacer"></span>${btn("save", "自由メモを保存", "check", "primary")}</div></form><hr>${noteEditor(s)}
- <hr><h3>関連タスク</h3>${taskList(s)}</article>`;
+ <hr><div class="taskHeading"><h3>関連タスク</h3>${btn("linkTasks", "既存タスクを紐づける", "plus", "link")}</div>${taskList(s)}</article>`;
 }
 let step = 1;
 const providers = ["codex", "claude"];
@@ -1186,7 +1204,7 @@ function render() {
     (view === "settings"
       ? settings()
       : view === "tasks"
-        ? `<article class="wide scroll"><div class="content"><h1>タスク</h1>${taskList()}</div></article>`
+        ? `<article class="wide scroll"><div class="content taskContent"><h1>タスク</h1>${taskList()}</div></article>`
         : list(items) + panel(find(selected)));
   paintDots(main);
   if (same) {
@@ -1244,6 +1262,12 @@ document.addEventListener("contextmenu", cancelSessionClick);
 window.addEventListener("blur", cancelSessionClick);
 function navigate(next, id, selection = "") {
   cancelSessionClick();
+  if (next === "tasks" && state.projects.some((p) => p.id === view)) {
+    taskFilters.status = "";
+    taskFilters.project = view;
+    taskFilters.session = "";
+    setNewTaskProject();
+  }
   view = next;
   selected = id;
   detail = !!id;
@@ -1507,14 +1531,21 @@ document.addEventListener(
         detail = false;
         message("結果を確認済みにしました");
         break;
-      case "editTask": {
-        const task = state.tasks.find((t) => t.id === id);
-        taskEdit = { id, expectedRevision: task.revision };
-        taskEditText.value = task.title;
-        taskEditError.textContent = "";
-        taskEditDialog.showModal();
+      case "linkTasks":
+        return openLinkTasks(s);
+      case "closeLinkTasks":
+      case "cancelLinkTasks":
+        if (!linking) linkDialog.close();
         return;
-      }
+      case "confirmLinkTasks":
+        return confirmLinkTasks();
+      case "attachTask":
+      case "editTask":
+        return openTaskEditor(
+          state.tasks.find((t) => t.id === id),
+          action === "attachTask",
+        );
+      case "closeEditTask":
       case "cancelEditTask":
         if (!savingTask) closeTaskEditor();
         return;
@@ -1545,12 +1576,20 @@ document.addEventListener(
       case "addTask": {
         const title = $("#newTask").value.trim();
         if (!title) return $("#newTask").focus();
-        await call("task", {
-          title,
-          sessionId: s?.id || null,
-          projectId: s?.projectId || null,
-        });
-        $("#newTask").value = "";
+        const input = $("#newTask");
+        const projectId =
+          view === "tasks" ? newTaskTarget.project || null : s.projectId;
+        const sessionId =
+          view === "tasks" ? newTaskTarget.session || null : s.id;
+        await call("task", { title, projectId, sessionId });
+        if (input.value.trim() === title) input.value = "";
+        if (
+          view === "tasks" &&
+          !taskMatches({ projectId, sessionId, status: "todo" })
+        )
+          message(
+            "タスクを追加しました。現在の絞り込み条件では表示されません。",
+          );
         break;
       }
       case "open":
@@ -1615,6 +1654,8 @@ document.addEventListener(
 );
 document.addEventListener("input", (e) => {
   const el = e.target;
+  if (el.id === "taskSessionSearch") return drawTaskSessions();
+  if (el.id === "linkTaskSearch") return drawLinkTasks();
   if (el.id === "query") {
     query = el.value;
     render();
@@ -1634,6 +1675,13 @@ document.addEventListener(
   guard(async (e) => {
     const el = e.target,
       { mark } = el.dataset;
+    if (changeTaskSelection(el)) return;
+    if (taskEditDialog.open) return changeTaskEditor(el);
+    if (el.matches("#linkTaskOptions input")) {
+      if (el.checked) linkTarget.checked.add(el.value);
+      else linkTarget.checked.delete(el.value);
+      return updateLinkButton();
+    }
     if (el.dataset.complete !== undefined) {
       return changeNext(find(el.dataset.session), "completeNext", {
         itemId: el.dataset.complete,
@@ -1712,7 +1760,7 @@ document.addEventListener(
       const order = taskOrder(e.target);
       return moveTask(order, order.from + (e.key === "ArrowDown" ? 1 : -1));
     }
-    if (sessionMenu.open || taskDeleteDialog.open) return;
+    if (sessionMenu.open || taskDeleteDialog.open || linkDialog.open) return;
     if (taskEditDialog.open) {
       if (e.metaKey && ["Enter", "s"].includes(e.key) && !e.isComposing) {
         e.preventDefault();

@@ -35,3 +35,4 @@
 | UI-021 | Done | P1 | UI | sessions | デスクトップで会話を開く | UI-020 | [個票](tasks/UI-021_open_desktop.md) |
 | UI-022 | Done | P1 | UI | sessions | セッション状態のデスクトップ通知 | None | [個票](tasks/UI-022_status_notifications.md) |
 | UI-023 | Done | P1 | UI | desktop | Macの通知許可を案内する | UI-022 | [個票](tasks/UI-023_notification_permission.md) |
+| UI-024 | Done | P1 | UI | renderer | タスクの所属と関連セッション | UI-007 | [個票](tasks/UI-024_task_links.md) |

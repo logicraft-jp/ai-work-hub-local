@@ -31,6 +31,7 @@
 | 連携解除 E2E | `node scripts/unlink-e2e.cjs` | available | 匿名の2プロジェクトで確認 |
 | 未読 E2E | `node scripts/unread-e2e.cjs` | available | 匿名 DB の状態変更、詳細閲覧と再起動 |
 | 処理中表示 E2E | `node scripts/running-e2e.cjs` | available | 同上 |
+| タスクの所属 | `node scripts/task-links-e2e.cjs` | プロジェクト指定、絞り込みと並べ替え、検索・付け替え・解除、一括紐づけ、IPC競合、再起動。任意で `TASK_SHOTS` に画像出力先を指定 |
 | タスク並べ替え | `node scripts/task-order-e2e.cjs` | available | ドラッグ、取消、上下キー、関連タスク、完了時の末尾移動、競合、狭幅、再起動 |
 | タスク E2E | `node scripts/tasks-e2e.cjs` | available | 匿名 DB で複数行入力・編集・削除を確認 |
 | 次回メモ E2E | `node scripts/checklist-e2e.cjs` | available | 同上 |

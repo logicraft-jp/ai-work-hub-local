@@ -24,6 +24,7 @@ Electron の UI、保存結果、収集結果の表示を変更するタスク�
 | 連携解除 | `node scripts/unlink-e2e.cjs` | 取消、エラー、対象限定削除、フォルダ保持、狭幅、フォーカス、再起動と空状態 |
 | 未読 | `node scripts/unread-e2e.cjs` | 未読件数、自動選択、詳細を開いた後の再通知、ダブルタップで未読に戻す操作と選択維持、右クリック操作と取消、要確認、再起動、通常幅と最小幅 |
 | 処理中表示 | `node scripts/running-e2e.cjs` | 合成セッションとイベントによる状態表示 |
+| タスクの所属 | `node scripts/task-links-e2e.cjs` | プロジェクト指定、絞り込みと並べ替え、検索・付け替え・解除、一括紐づけ、IPC競合、再起動。任意で `TASK_SHOTS` に画像出力先を指定 |
 | タスク並べ替え | `node scripts/task-order-e2e.cjs` | ドラッグ、取消、上下キー、関連タスク、完了時の末尾移動、競合、狭幅、再起動 |
 | タスク | `node scripts/tasks-e2e.cjs` | 複数行入力、編集、空白、関連タスク、削除と取消、競合、最小幅、再起動 |
 | 次回メモ | `node scripts/checklist-e2e.cjs` | 複数行メモ、チェック項目、保存と表示 |

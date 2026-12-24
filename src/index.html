@@ -12,6 +12,7 @@
     <script defer src="title-copy.js"></script>
     <script defer src="project-colors.js"></script>
     <script defer src="session-label.js"></script>
+    <script defer src="task-links.js"></script>
     <script defer src="ui.js"></script>
     <script defer src="finder.js"></script>
     <script defer src="notification-guide.js"></script>
@@ -141,7 +142,11 @@
       </div>
     </dialog>
     <dialog id="taskEditDialog" aria-labelledby="taskEditTitle">
-      <h2 id="taskEditTitle">タスクを編集</h2>
+      <div class="taskHeading">
+        <h2 id="taskEditTitle">タスクを編集</h2>
+        <button data-action="closeEditTask" aria-label="閉じる">×</button>
+      </div>
+      <label for="taskEditText">タスク名</label>
       <textarea
         id="taskEditText"
         aria-label="タスク名"
@@ -150,10 +155,41 @@
         aria-describedby="taskEditHelp taskEditError"
       ></textarea>
       <small id="taskEditHelp">Enter で改行、⌘+Enter で保存</small>
+      <label for="taskEditProject">所属プロジェクト</label>
+      <div id="taskEditProjectField"></div>
+      <label for="taskSessionSearch">関連セッション</label>
+      <input
+        type="search"
+        id="taskSessionSearch"
+        placeholder="セッションを検索"
+      />
+      <div id="taskSessionOptions" class="taskOptions"></div>
       <div id="taskEditError" role="alert"></div>
       <div class="line end">
         <button data-action="cancelEditTask">キャンセル</button>
         <button data-action="saveTask" class="primary">保存</button>
+      </div>
+    </dialog>
+    <dialog id="linkTaskDialog" aria-labelledby="linkTaskTitle">
+      <div class="taskHeading">
+        <h2 id="linkTaskTitle">既存タスクを紐づける</h2>
+        <button data-action="closeLinkTasks" aria-label="閉じる">×</button>
+      </div>
+      <div id="linkTaskTarget"></div>
+      <input
+        type="search"
+        id="linkTaskSearch"
+        aria-label="タスクを検索"
+        placeholder="タスクを検索"
+        autofocus
+      />
+      <div id="linkTaskOptions" class="taskOptions"></div>
+      <div id="linkTaskError" role="alert"></div>
+      <div class="line end">
+        <button data-action="cancelLinkTasks">キャンセル</button>
+        <button data-action="confirmLinkTasks" class="primary" disabled>
+          紐づける
+        </button>
       </div>
     </dialog>
     <dialog

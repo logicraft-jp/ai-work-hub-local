@@ -923,3 +923,161 @@ test("only entering done moves a task to the end of the manual order", (t) => {
   f.restart();
   assert.deepEqual(ids(), [a, c, b]);
 });
+
+test("task links validate changes, retain historical differences and allow unlinking", (t) => {
+  const f = fixture(t);
+  f.hook("SessionStart");
+  const sessionId = f.store.snapshot().sessions[0].id;
+  const task = f.store.action("task", { title: "所属設定", projectId: f.p.id });
+  for (const args of [{ sessionId }, { projectId: null, sessionId }]) {
+    assert.throws(
+      () =>
+        f.store.action("task", {
+          ...task,
+          expectedRevision: task.revision,
+          ...args,
+        }),
+      { code: "INVALID_TASK_LINK" },
+    );
+  }
+  const linked = f.store.action("task", {
+    id: task.id,
+    expectedRevision: task.revision,
+    projectId: f.p.id,
+    sessionId,
+  });
+  f.store.action("move", {
+    ids: [sessionId],
+    projectId: null,
+    expectedRevisions: { [sessionId]: 0 },
+  });
+  const edited = f.store.action("task", {
+    id: task.id,
+    expectedRevision: linked.revision,
+    title: "名前変更",
+    status: "doing",
+  });
+  let saved = f.store.snapshot().tasks[0];
+  assert.equal(saved.projectId, f.p.id);
+  assert.equal(saved.sessionId, sessionId);
+  f.store.action("task", {
+    id: task.id,
+    expectedRevision: edited.revision,
+    projectId: f.p.id,
+    sessionId: null,
+  });
+  f.restart();
+  saved = f.store.snapshot().tasks[0];
+  assert.equal(saved.projectId, f.p.id);
+  assert.equal(saved.sessionId, null);
+  assert.equal(saved.title, "名前変更");
+  assert.equal(saved.status, "doing");
+  assert.throws(
+    () =>
+      f.store.action("task", { title: "不一致", projectId: f.p.id, sessionId }),
+    { code: "INVALID_TASK_LINK" },
+  );
+});
+
+test("linkTasks links project and unassigned tasks atomically without changing progress or order", (t) => {
+  const f = fixture(t);
+  f.hook("SessionStart");
+  const sessionId = f.store.snapshot().sessions[0].id;
+  const first = f.store.action("task", {
+    title: "計画",
+    projectId: f.p.id,
+    status: "doing",
+  });
+  const second = f.store.action("task", { title: "未所属", status: "done" });
+  const untouched = f.store.action("task", { title: "残す" });
+  const before = f.store.snapshot().tasks;
+  assert.deepEqual(
+    f.store.action("linkTasks", {
+      sessionId,
+      projectId: f.p.id,
+      tasks: [first, second].map((task) => ({
+        id: task.id,
+        expectedRevision: task.revision,
+      })),
+    }),
+    { ok: true },
+  );
+  f.restart();
+  const after = f.store.snapshot().tasks;
+  assert.deepEqual(
+    after.map((task) => task.id),
+    before.map((task) => task.id),
+  );
+  for (const task of after) {
+    const old = before.find((row) => row.id === task.id);
+    if (task.id === untouched.id) assert.deepEqual(task, old);
+    else {
+      assert.equal(task.sessionId, sessionId);
+      assert.equal(task.projectId, f.p.id);
+      assert.equal(task.revision, old.revision + 1);
+      assert.equal(task.title, old.title);
+      assert.equal(task.status, old.status);
+    }
+  }
+});
+
+test("linkTasks rejects stale, duplicate, related, missing and different-project targets without partial writes", (t) => {
+  const f = fixture(t);
+  f.hook("SessionStart");
+  const sessionId = f.store.snapshot().sessions[0].id;
+  const folder = path.join(f.root, "other-project");
+  fs.mkdirSync(folder);
+  const otherProject = f.store.action("folder", {
+    path: folder,
+    name: "別案件",
+  });
+  const first = f.store.action("task", { title: "先頭", projectId: f.p.id });
+  const other = f.store.action("task", {
+    title: "別所属",
+    projectId: otherProject.id,
+  });
+  const related = f.store.action("task", {
+    title: "関連済み",
+    projectId: f.p.id,
+    sessionId,
+  });
+  const ref = (task) => ({ id: task.id, expectedRevision: task.revision });
+  const before = f.store.snapshot().tasks;
+  for (const tasks of [
+    [],
+    [ref(first), ref(first)],
+    [ref(first), ref(other)],
+    [ref(first), ref(related)],
+    [ref(first), { id: "missing", expectedRevision: 1 }],
+    [ref(first), { id: other.id, expectedRevision: 0 }],
+    [ref(first), null],
+  ]) {
+    assert.throws(() =>
+      f.store.action("linkTasks", { sessionId, projectId: f.p.id, tasks }),
+    );
+    assert.deepEqual(f.store.snapshot().tasks, before);
+  }
+  for (const args of [
+    { sessionId, projectId: otherProject.id },
+    { sessionId: "missing", projectId: f.p.id },
+    { sessionId },
+  ]) {
+    assert.throws(() =>
+      f.store.action("linkTasks", { ...args, tasks: [ref(first)] }),
+    );
+    assert.deepEqual(f.store.snapshot().tasks, before);
+  }
+  f.store.action("move", {
+    ids: [sessionId],
+    projectId: null,
+    expectedRevisions: { [sessionId]: 0 },
+  });
+  assert.throws(() =>
+    f.store.action("linkTasks", {
+      sessionId,
+      projectId: f.p.id,
+      tasks: [ref(first)],
+    }),
+  );
+  assert.deepEqual(f.store.snapshot().tasks, before);
+});

@@ -579,6 +579,7 @@ if (!app.requestSingleInstanceLock()) {
       case "reopenNext":
       case "note":
       case "task":
+      case "linkTasks":
       case "deleteTask":
       case "reorderTasks":
       case "move":

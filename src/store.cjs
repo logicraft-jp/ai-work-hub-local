@@ -1480,6 +1480,36 @@ function openStore(directory) {
       run("DELETE FROM tasks WHERE id=?", old.id);
       return { id: old.id };
     }
+    if (op === "linkTasks") {
+      const target = session(a.sessionId);
+      if (
+        a.projectId !== target.project_id ||
+        !Array.isArray(a.tasks) ||
+        !a.tasks.length
+      )
+        fail("INVALID_TASK_LINK");
+      const seen = new Set();
+      const tasks = a.tasks.map((item) => {
+        if (!item || typeof item.id !== "string" || seen.has(item.id))
+          fail("INVALID_TASK_LINK");
+        seen.add(item.id);
+        const task = get("SELECT * FROM tasks WHERE id=?", item.id);
+        if (!task) fail("TASK_NOT_FOUND");
+        if (task.revision !== item.expectedRevision) fail("TASK_CONFLICT");
+        if (
+          task.session_id !== null ||
+          (task.project_id !== null && task.project_id !== target.project_id)
+        )
+          fail("INVALID_TASK_LINK");
+        return task;
+      });
+      const update = db.prepare(
+        "UPDATE tasks SET project_id=?,session_id=?,revision=revision+1 WHERE id=?",
+      );
+      for (const task of tasks)
+        update.run(target.project_id, target.id, task.id);
+      return { ok: true };
+    }
     if (op === "task") {
       const old = a.id ? get("SELECT * FROM tasks WHERE id=?", a.id) : null;
       if (a.id && !old) fail("TASK_NOT_FOUND");
@@ -1494,7 +1524,16 @@ function openStore(directory) {
         revision = (old?.revision || 0) + 1;
       if (!title.trim() || !["todo", "doing", "done"].includes(status))
         fail("INVALID_TASK");
-      if (sessionId) session(sessionId);
+      const related = sessionId ? session(sessionId) : null;
+      const associationChanged = old
+        ? projectId !== old.project_id || sessionId !== old.session_id
+        : a.projectId !== undefined && a.sessionId !== undefined;
+      if (associationChanged) {
+        if (a.projectId === undefined || a.sessionId === undefined)
+          fail("INVALID_TASK_LINK");
+        if (related && related.project_id !== projectId)
+          fail("INVALID_TASK_LINK");
+      }
       const sortOrder =
         status === "done" && old?.status !== "done"
           ? (get("SELECT MAX(sort_order) AS n FROM tasks").n ?? 0) + 1

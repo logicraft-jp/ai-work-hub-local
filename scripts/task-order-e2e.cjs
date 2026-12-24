@@ -60,8 +60,11 @@ const order = () => db.snapshot().tasks.map((t) => t.id);
 const row = (id) => p.locator('.task[data-task-id="' + id + '"]');
 const grip = (id) => row(id).locator("button.taskGrip");
 async function drag(from, to, after = false, cancel = false) {
-  await grip(from).scrollIntoViewIfNeeded();
-  await row(to).scrollIntoViewIfNeeded();
+  // A change notification may replace the rows before the pointer goes down.
+  await expect(async () => {
+    await grip(from).scrollIntoViewIfNeeded();
+    await row(to).scrollIntoViewIfNeeded();
+  }).toPass({ timeout: 4000 });
   const [source, target] = await p.evaluate(
     ([from, to]) => [
       document

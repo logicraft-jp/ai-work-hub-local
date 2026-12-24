@@ -982,6 +982,7 @@ form .memoItem {
   min-width: 0;
 }
 #colorDialog,
+#linkTaskDialog,
 #taskEditDialog,
 #taskDeleteDialog,
 #memoDialog,
@@ -1000,6 +1001,7 @@ form .memoItem {
   flex-direction: column;
 }
 #colorDialog::backdrop,
+#linkTaskDialog::backdrop,
 #taskEditDialog::backdrop,
 #taskDeleteDialog::backdrop,
 #memoDialog::backdrop,
@@ -1045,6 +1047,7 @@ form .memoItem {
   font-size: 12px;
 }
 #colorDialog h2,
+#linkTaskDialog h2,
 #taskEditDialog h2,
 #taskDeleteDialog h2,
 #memoDialog h2 {
@@ -1083,6 +1086,7 @@ form .memoItem {
 #memoHelp {
   color: var(--muted);
 }
+#linkTaskError,
 #taskEditError,
 #memoError {
   color: #b33030;
@@ -1452,4 +1456,196 @@ nav .unreadCount {
 }
 #lastPromptText[open] summary::after {
   content: "折りたたむ";
+}
+
+.taskContent {
+  max-width: 960px;
+}
+.taskFilters,
+.taskFields {
+  display: grid;
+  grid-template-columns: 1fr 0.8fr 1.1fr;
+  gap: 12px;
+}
+.taskFields {
+  grid-template-columns: 1fr 1.5fr auto;
+}
+.taskProjectField {
+  position: relative;
+  min-width: 0;
+}
+.taskProjectField .projectDot {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.taskProjectField select {
+  height: 100%;
+  width: 100%;
+}
+.taskProjectField .projectDot + select {
+  padding-left: 32px;
+}
+.taskComposer {
+  border: 1px solid #bfc7ef;
+  border-radius: 12px;
+  margin: 18px 0 24px;
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+}
+.taskComposer #newTask {
+  min-height: 44px;
+  height: 46px;
+  font-size: 14px;
+}
+.taskContent .task {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 10px;
+  margin: 10px 0;
+}
+.taskContent .taskTitle {
+  font-weight: 500;
+  font-size: 14px;
+}
+.taskContent .task:has(option[value="doing"]:checked) select {
+  background: var(--tint);
+  color: var(--accent);
+}
+.taskContent .task button:not(.taskGrip) {
+  border: 0;
+  padding: 6px;
+}
+.taskContent .task .link {
+  max-width: 29%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.taskContent .task .link img {
+  vertical-align: middle;
+  margin-right: 5px;
+}
+.taskHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.taskHeading h3 {
+  margin: 0;
+}
+.taskHeading .link {
+  display: inline-flex;
+  max-width: 100%;
+}
+.taskHeading button[aria-label="閉じる"] {
+  font-size: 22px;
+  border: none;
+  padding: 0 6px;
+}
+#taskEditDialog > label,
+.taskOptions strong,
+#linkTaskTarget strong {
+  display: block;
+  font-weight: 600;
+  margin: 12px 0 5px;
+}
+#taskEditText {
+  height: 68px;
+  min-height: 52px;
+  margin: 0 0 3px;
+}
+#linkTaskTarget strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  margin: 6px 0 16px;
+}
+#linkTaskSearch,
+#taskSessionSearch {
+  width: 100%;
+  padding-left: 36px;
+  background: white url("../node_modules/lucide-static/icons/search.svg")
+    no-repeat 11px center/16px;
+}
+.taskOptions {
+  margin: 10px 0;
+  overflow: auto;
+  max-height: 26vh;
+}
+#linkTaskOptions {
+  max-height: 38vh;
+}
+.taskOptions label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.taskOptions label:hover {
+  background: #f5f6fa;
+}
+.taskOptions label:has(:checked) {
+  background: var(--tint);
+}
+.taskOptions input {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.taskOptions span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#taskEditDialog .end,
+#linkTaskDialog .end {
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+  margin-top: 14px;
+}
+@media (max-width: 900px) {
+  .taskContent .task {
+    display: grid;
+    grid-template-columns: auto 1fr auto auto auto;
+  }
+  .taskContent .task > div,
+  .taskContent .task .link {
+    grid-column: 1/-1;
+    grid-row: 1;
+  }
+  .taskContent .task .link {
+    grid-row: 2;
+    max-width: 100%;
+    justify-self: start;
+  }
+  .taskContent .task select {
+    justify-self: start;
+  }
+}
+@media (max-width: 600px) {
+  .taskFilters,
+  .taskFields {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .taskFilters .taskProjectField,
+  .taskFields .taskProjectField {
+    grid-column: 1/-1;
+  }
+  .taskComposer {
+    padding: 10px;
+  }
+  .taskFields {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
 }
