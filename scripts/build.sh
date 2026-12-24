@@ -17,6 +17,15 @@ rm -f "$base/Resources/default_app.asar"
 app="$base/Resources/app"
 mkdir -p "$app"
 cp -R src package.json package-lock.json "$app/"
+node_include="$(npm prefix -g)/include/node"
+if [[ ! -f "$node_include/node_api.h" ]]; then
+  echo "Node-API headers not found in $node_include" >&2
+  exit 1
+fi
+clang -bundle -undefined dynamic_lookup -fobjc-arc -fblocks \
+  -DNAPI_VERSION=8 -I"$node_include" \
+  -framework Foundation -framework UserNotifications \
+  native/notification-permission.m -o "$app/src/notification-permission.node"
 npm ci --prefix "$app" --offline --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
 cp node_modules/electron/dist/{LICENSE,LICENSES.chromium.html} "$base/Resources/"
 mkdir "$temp/Hub.iconset"

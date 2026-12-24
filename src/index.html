@@ -14,6 +14,7 @@
     <script defer src="session-label.js"></script>
     <script defer src="ui.js"></script>
     <script defer src="finder.js"></script>
+    <script defer src="notification-guide.js"></script>
   </head>
   <body>
     <span id="titleCopyStatus" role="status"></span>
@@ -39,6 +40,16 @@
         hidden
       ></div>
     </header>
+    <section id="notificationGuide" aria-live="polite" hidden>
+      <div class="notificationGuideText">
+        <strong id="notificationGuideTitle"></strong>
+        <span id="notificationGuideDetail"></span>
+      </div>
+      <button id="notificationAction"></button>
+      <button id="dismissNotificationGuide" aria-label="通知の案内を閉じる">
+        ×
+      </button>
+    </section>
     <div id="warning" role="status" hidden></div>
     <section id="invite" aria-live="polite" hidden></section>
     <main></main>

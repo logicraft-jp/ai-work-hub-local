@@ -257,6 +257,26 @@ if (!app.requestSingleInstanceLock()) {
   }
   async function request(op, a) {
     switch (op) {
+      case "notificationStatus":
+      case "requestNotifications": {
+        try {
+          const permission = require("./notification-permission.node");
+          return await (op === "notificationStatus"
+            ? permission.status()
+            : permission.request());
+        } catch {
+          return "unknown";
+        }
+      }
+      case "openNotificationSettings":
+        try {
+          await shell.openExternal(
+            "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=jp.logicraft.aiworkhub.local",
+          );
+          return true;
+        } catch {
+          return false;
+        }
       case "lastPrompt": {
         if (typeof a?.id !== "string" || !a.id || Object.keys(a).length !== 1)
           throw Error("INVALID_SESSION");

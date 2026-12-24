@@ -839,6 +839,7 @@ body {
   flex-direction: column;
 }
 header,
+#notificationGuide,
 #warning,
 #invite {
   flex: none;
@@ -848,6 +849,35 @@ body.warning main {
   flex: 1;
   min-height: 0;
   height: auto;
+}
+#notificationGuide:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 20px;
+  background: var(--tint);
+  border-bottom: 1px solid #cbd4eb;
+}
+.notificationGuideText {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.notificationGuideText strong,
+.notificationGuideText span {
+  display: block;
+}
+.notificationGuideText strong {
+  font-size: 13px;
+}
+.notificationGuideText span {
+  color: var(--muted);
+  font-size: 12px;
+}
+#dismissNotificationGuide {
+  border: 0;
+  background: transparent;
+  font-size: 18px;
 }
 #invite:not([hidden]) {
   display: flex;

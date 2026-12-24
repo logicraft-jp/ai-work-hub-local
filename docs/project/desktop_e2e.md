@@ -54,3 +54,7 @@ Electron の UI、保存結果、収集結果の表示を変更するタスク�
 ## UI-020 最後のプロンプト
 
 ビルド後に匿名環境で `node scripts/prompt-e2e.cjs` を実行する。ChatGPT.app 同梱の Codex CLI とアプリ同梱の Claude Agent SDK が必要。自動生成した一時履歴で両社の詳細、長文展開、通知後の更新、再読み込み、履歴なし、停止、IPC の引数拒否、DB に本文が残らないことを確認する。
+
+### UI-023 通知の許可案内
+
+ビルド後に `node scripts/notification-guide-e2e.cjs` を実行する。匿名環境で実際の許可状態を読み、以降は許可要求と設定起動を置き換えて拒否、未決定、許可、失敗、非表示、最小幅を確認する。必要に応じて AWH_GUIDE_PREVIEW に画像の出力先を指定する。
