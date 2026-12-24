@@ -37,3 +37,4 @@
 | UI-023 | Done | P1 | UI | desktop | Macの通知許可を案内する | UI-022 | [個票](tasks/UI-023_notification_permission.md) |
 | UI-024 | Done | P1 | UI | renderer | タスクの所属と関連セッション | UI-007 | [個票](tasks/UI-024_task_links.md) |
 | UI-025 | Done | P1 | UI | desktop | ミニの作業から本体の関連セッション詳細を開く | UI-012, UI-019, UI-024 | [個票](tasks/UI-025_mini_detail.md) |
+| FIX-005 | Done | P1 | DATA | store | Claude の SessionEnd で処理中を解除する | FIX-003 | [個票](tasks/FIX-005_claude_end.md) |

@@ -15,7 +15,7 @@
 | イベント順序 | store の単体テスト。重複・遅延で新しい状態を壊さず、親子を区別する |
 | メモ | next-memo / store と node scripts/checklist-e2e.cjs。複数行、保存、完了、復元、競合時の入力保護 |
 | セッション一覧 | `node scripts/grouping-e2e.cjs`。重複防止、親子の展開と検索、無題の表示、コマンド実行の表示設定 |
-| 処理中表示 | node scripts/running-e2e.cjs。AI 別件数と絞り込みが整合する |
+| 処理中表示 | node scripts/running-e2e.cjs。AI 別件数と絞り込みが整合し、Codex と Claude Code の SessionEnd で処理中が解除される |
 | 基本画面・オフライン | node scripts/offline.cjs。匿名 fixture で表示と保存を確認 |
 | DB 変更 | 空 DB、対応旧版移行、未知版拒否、移行前バックアップ、復元と復元前コピー |
 | UI 変更 | 通常幅・最小幅、空状態、エラー、保存中、dialog とフォーカス |

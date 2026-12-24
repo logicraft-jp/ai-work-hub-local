@@ -175,6 +175,30 @@ async function run() {
     event("claude", "claude-one", "Stop", { background_tasks: [] });
     await expect(active("claude")).toHaveCount(0);
     await expect(p.locator(".session")).toHaveCount(0);
+    for (let turn = 0; turn < 2; turn++) {
+      event("claude", "claude-idle", "UserPromptSubmit", {
+        turn_id: null,
+        timestamp: null,
+        observation_id: null,
+      });
+      await expect(active("claude")).toContainText("1");
+      await expect(p.locator(".session em.running")).toHaveText(
+        "Claude Code 処理中",
+      );
+      event("claude", "claude-idle", "SessionEnd", {
+        turn_id: null,
+        timestamp: null,
+        observation_id: null,
+      });
+      await expect(active("claude")).toHaveCount(0);
+      await expect(p.locator(".session")).toHaveCount(0);
+      const ended = db
+        .snapshot()
+        .sessions.find((s) => s.nativeId === "claude-idle");
+      assert.equal(ended.status, "unknown");
+      assert.equal(ended.resultRevision, 0);
+    }
+    await p.screenshot({ path: root + "/claude-ended.png" });
     event("codex", "codex-one", "Stop");
     await expect(active("codex")).toContainText("1");
     event("codex", "codex-two", "SessionEnd", {

@@ -345,11 +345,11 @@ function openStore(directory) {
       schemaVersion: VERSION,
     };
   }
-  // A Codex shutdown may skip Stop. Close the run without inventing a
+  // A session shutdown may skip Stop. Close the run without inventing a
   // response, review item or unread revision. Reuse the same rules on restore.
-  function endCodexRun(s, end) {
+  function endParentRun(s, end) {
     if (
-      s.namespace !== "codex" ||
+      !["codex", "claude"].includes(s.namespace) ||
       s.kind === "subagent" ||
       s.status !== "running" ||
       (end.run_id && end.run_id !== s.current_run) ||
@@ -372,19 +372,19 @@ function openStore(directory) {
       s.current_run,
     );
   }
-  function repairCodexEnds() {
+  function repairParentEnds() {
     const candidates = all(
       `SELECT s.id,s.namespace,s.kind,s.status,s.current_run,s.current_source_at,
               o.run_id,o.source_at,o.received_at
        FROM sessions s JOIN observations o ON o.rowid=(
          SELECT rowid FROM observations WHERE session_id=s.id
-         AND event IN ('UserPromptSubmit','SessionEnd','SessionStart','Stop')
+         AND event IN ('UserPromptSubmit','SessionEnd','SessionStart','Stop','BackgroundPending')
          ORDER BY rowid DESC LIMIT 1)
-       WHERE s.namespace='codex' AND s.status='running' AND o.event='SessionEnd'`,
+       WHERE s.namespace IN ('codex','claude') AND s.status='running' AND o.event='SessionEnd'`,
     );
     if (candidates.length)
       tx(() => {
-        for (const row of candidates) endCodexRun(row, row);
+        for (const row of candidates) endParentRun(row, row);
       });
   }
   function recordNotification(s, oid, event, sourceAt, runId) {
@@ -497,16 +497,24 @@ function openStore(directory) {
       !runId &&
       !sourceAt &&
       id &&
-      ["UserPromptSubmit", "Stop", "BackgroundPending"].includes(event)
+      ["UserPromptSubmit", "Stop", "BackgroundPending", "SessionEnd"].includes(
+        event,
+      )
     ) {
       const prior = get(
-        "SELECT o.id,o.event FROM observations o JOIN sessions s ON s.id=o.session_id WHERE s.provider=? AND s.source_project_id=? AND s.native_id=? AND o.event IN ('UserPromptSubmit','Stop','BackgroundPending') ORDER BY o.rowid DESC LIMIT 1",
+        // A new submit may follow an interrupted turn. A repeated Stop
+        // after shutdown must still match the last completed Stop.
+        `SELECT o.id,o.event FROM observations o JOIN sessions s ON s.id=o.session_id
+         WHERE s.provider=? AND s.source_project_id=? AND s.native_id=?
+         AND (o.event IN ('UserPromptSubmit','Stop','BackgroundPending') OR o.event=?)
+         ORDER BY o.rowid DESC LIMIT 1`,
         provider,
         project.id,
         id,
+        event === "Stop" ? null : "SessionEnd",
       );
       // A delayed intermediate Stop must not reopen a completed turn.
-      if (pending && prior?.event === "Stop")
+      if (pending && ["Stop", "SessionEnd"].includes(prior?.event))
         return { status: "duplicate", observationId: prior.id };
       oid =
         prior?.event === event ? prior.id : hash({ ...safe, after: prior?.id });
@@ -570,8 +578,8 @@ function openStore(directory) {
         receivedAt,
         s.id,
       );
-      if (namespace === "codex" && event === "SessionEnd") {
-        endCodexRun(s, {
+      if (!child && event === "SessionEnd") {
+        endParentRun(s, {
           run_id: runId,
           source_at: sourceAt,
           received_at: receivedAt,
@@ -751,7 +759,7 @@ function openStore(directory) {
       fs.renameSync(staged, filename);
       try {
         connect();
-        repairCodexEnds();
+        repairParentEnds();
       } catch (error) {
         fs.copyFileSync(previous.path, filename);
         connect();
@@ -1599,7 +1607,7 @@ function openStore(directory) {
       }
     }
   }
-  locked(repairCodexEnds);
+  locked(repairParentEnds);
   return {
     // Resolve the original collection scope, independent of display assignment.
     promptSource: (id) =>
