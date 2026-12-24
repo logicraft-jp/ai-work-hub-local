@@ -1,6 +1,7 @@
 const {
   app,
   BrowserWindow,
+  Notification,
   ipcMain,
   clipboard,
   dialog,
@@ -28,6 +29,8 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   let db,
     desktop,
+    notifications,
+    notificationTimer,
     diagnostics,
     inbox,
     projectFinder,
@@ -481,6 +484,7 @@ if (!app.requestSingleInstanceLock()) {
         projectFinder.cancel();
         inbox.clear();
         db.action("restore", { path: pick.filePaths[0] });
+        notifications.reset();
         void diagnostics.run();
         return true;
       }
@@ -578,6 +582,18 @@ if (!app.requestSingleInstanceLock()) {
         done({ cancel: !details.url.startsWith("file://") }),
       );
       db = require("./store.cjs").openStore(dir);
+      notifications =
+        require("./status-notifications.cjs").createStatusNotifications({
+          db,
+          dir,
+          Notification,
+          showSession,
+        });
+      notificationTimer = setInterval(() => {
+        try {
+          notifications.poll();
+        } catch {}
+      }, 500);
       inbox = invitations.inbox(dir, db, changed);
       projectFinder = require("./project-search.cjs").projectSearch(dir, db);
       diagnostics = require("./setup.cjs").setup(dir, db, changed);
@@ -643,6 +659,8 @@ if (!app.requestSingleInstanceLock()) {
     projectFinder?.cancel();
     watcher?.close();
     clearTimeout(timer);
+    clearInterval(notificationTimer);
+    notifications?.dispose();
     db?.close();
   });
 }

@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID, createHash } = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
-const VERSION = 9;
+const VERSION = 10;
 const fail = (code) => {
   const error = new Error(code);
   error.code = code;
@@ -131,6 +131,10 @@ function openStore(directory) {
           db.exec("UPDATE tasks SET sort_order=-rowid;");
           db.exec("PRAGMA user_version=9;");
         }
+        if (version < 10)
+          db.exec(
+            "ALTER TABLE observations ADD COLUMN notification_status TEXT; PRAGMA user_version=10;",
+          );
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");
@@ -383,6 +387,49 @@ function openStore(directory) {
         for (const row of candidates) endCodexRun(row, row);
       });
   }
+  function recordNotification(s, oid, event, sourceAt, runId) {
+    if (sourceAt && s.current_source_at && sourceAt < s.current_source_at)
+      return;
+    if (
+      runId &&
+      s.current_run &&
+      runId !== s.current_run &&
+      event !== "UserPromptSubmit"
+    )
+      return;
+    if (event === "SessionEnd") {
+      if (!["running", "waiting", "observed"].includes(s.status)) return;
+      const previous = get(
+        "SELECT notification_status AS status FROM observations WHERE session_id=? AND notification_status IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+        s.id,
+      );
+      if (previous?.status === "ended") return;
+    }
+    const current = session(s.id);
+    const status = event === "SessionEnd" ? "ended" : current.status;
+    if (
+      event !== "SessionEnd" &&
+      (status === s.status ||
+        !["running", "waiting", "observed"].includes(status))
+    )
+      return;
+    if (
+      ![
+        "UserPromptSubmit",
+        "PermissionRequest",
+        "Stop",
+        "SubagentStop",
+        "BackgroundPending",
+        "SessionEnd",
+      ].includes(event)
+    )
+      return;
+    run(
+      "UPDATE observations SET notification_status=? WHERE id=?",
+      status,
+      oid,
+    );
+  }
   function ingest(provider, raw) {
     if (
       !["codex", "claude"].includes(provider) ||
@@ -529,6 +576,7 @@ function openStore(directory) {
           source_at: sourceAt,
           received_at: receivedAt,
         });
+        recordNotification(s, oid, event, sourceAt, runId);
         return { status: "accepted", observationId: oid, sessionId: s.id };
       }
       const submitted = event === "UserPromptSubmit";
@@ -616,6 +664,7 @@ function openStore(directory) {
           oid,
         );
       }
+      recordNotification(s, oid, event, sourceAt, runId);
       return { status: "accepted", observationId: oid, sessionId: s.id };
     });
   }
@@ -630,7 +679,7 @@ function openStore(directory) {
         if (
           probe.prepare("PRAGMA integrity_check").get().integrity_check !==
             "ok" ||
-          ![1, 2, 3, 4, 5, 6, 7, 8, VERSION].includes(
+          ![1, 2, 3, 4, 5, 6, 7, 8, 9, VERSION].includes(
             probe.prepare("PRAGMA user_version").get().user_version,
           )
         )
@@ -649,6 +698,10 @@ function openStore(directory) {
           "mutations",
         ])
           probe.prepare(`SELECT * FROM ${table} LIMIT 0`).all();
+        if (probe.prepare("PRAGMA user_version").get().user_version >= 10)
+          probe
+            .prepare("SELECT notification_status FROM observations LIMIT 0")
+            .all();
         if (probe.prepare("PRAGMA user_version").get().user_version >= 9)
           probe.prepare("SELECT sort_order FROM tasks LIMIT 0").all();
         if (probe.prepare("PRAGMA user_version").get().user_version >= 8)
@@ -1528,6 +1581,24 @@ function openStore(directory) {
           nativeId: s.native_id,
           folder: real,
           sourceProjectId: project.id,
+        };
+      }),
+    notificationBatch: (after = null) =>
+      locked(() => {
+        const cursor = get(
+          "SELECT COALESCE(MAX(rowid),0) AS cursor FROM observations",
+        ).cursor;
+        return {
+          cursor,
+          items:
+            after === null
+              ? []
+              : all(
+                  `SELECT o.rowid AS cursor,o.provider,o.session_id AS sessionId,o.notification_status AS status,o.folder
+        FROM observations o WHERE o.rowid>? AND o.rowid<=? AND o.notification_status IS NOT NULL ORDER BY o.rowid`,
+                  after,
+                  cursor,
+                ),
         };
       }),
     snapshot: () => locked(snapshot),

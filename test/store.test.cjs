@@ -39,7 +39,7 @@ function fixture(t) {
 }
 test("empty SQLite migration, permissions, reopen and offline note persistence", (t) => {
   const f = fixture(t);
-  assert.equal(f.store.snapshot().schemaVersion, 9);
+  assert.equal(f.store.snapshot().schemaVersion, 10);
   assert.equal(fs.statSync(f.store.filename).mode & 0o777, 0o600);
   f.hook("SessionStart");
   let s = f.store.snapshot().sessions[0];
@@ -526,7 +526,7 @@ test("v1 migration creates pre-update backup and retains rows", (t) => {
   const id = f.store.snapshot().sessions[0].id;
   const db = new DatabaseSync(f.store.filename);
   db.exec(
-    "ALTER TABLE tasks DROP COLUMN sort_order; DROP TABLE excluded_paths; ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity; ALTER TABLE sessions DROP COLUMN source_project_id; DROP TABLE pending_next; DROP TABLE completed_next; ALTER TABLE sessions DROP COLUMN source_updated_at; ALTER TABLE sessions DROP COLUMN archived; PRAGMA user_version=1;",
+    "ALTER TABLE observations DROP COLUMN notification_status; ALTER TABLE tasks DROP COLUMN sort_order; DROP TABLE excluded_paths; ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity; ALTER TABLE sessions DROP COLUMN source_project_id; DROP TABLE pending_next; DROP TABLE completed_next; ALTER TABLE sessions DROP COLUMN source_updated_at; ALTER TABLE sessions DROP COLUMN archived; PRAGMA user_version=1;",
   );
   db.close();
   f.restart();
@@ -537,7 +537,7 @@ test("v1 migration creates pre-update backup and retains rows", (t) => {
   f.store.action("renameSession", { id, displayName: "変更後" });
   f.store.action("restore", { path: path.join(folder, saved) });
   assert.equal(f.store.snapshot().sessions[0].displayName, null);
-  assert.equal(f.store.snapshot().schemaVersion, 9);
+  assert.equal(f.store.snapshot().schemaVersion, 10);
   assert.equal(f.store.snapshot().sessions[0].id, id);
   assert(
     fs
@@ -753,7 +753,7 @@ test("v6 migration and backup restoration start existing sessions read and retai
   const original = f.store.snapshot().sessions[0];
   const raw = new DatabaseSync(f.store.filename);
   raw.exec(
-    "ALTER TABLE tasks DROP COLUMN sort_order; DROP TABLE excluded_paths; ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; PRAGMA user_version=6",
+    "ALTER TABLE observations DROP COLUMN notification_status; ALTER TABLE tasks DROP COLUMN sort_order; DROP TABLE excluded_paths; ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; PRAGMA user_version=6",
   );
   raw.close();
   f.restart();
@@ -844,7 +844,9 @@ test("task ordering migrates v8, isolates session slots, rejects conflicts and r
   const c = f.store.action("task", { title: "C", sessionId });
   const ids = () => f.store.snapshot().tasks.map((t) => t.id);
   const raw = new DatabaseSync(f.store.filename);
-  raw.exec("ALTER TABLE tasks DROP COLUMN sort_order; PRAGMA user_version=8");
+  raw.exec(
+    "ALTER TABLE observations DROP COLUMN notification_status; ALTER TABLE tasks DROP COLUMN sort_order; PRAGMA user_version=8",
+  );
   raw.close();
   f.restart();
   assert.deepEqual(ids(), [c.id, b.id, a.id]);

@@ -1,13 +1,13 @@
 # DB スキーマと移行
 
-SQLite の hub.sqlite を使用する。schema version は 9（`src/store.cjs:6`）。列と制約の正本は `src/store.cjs:26`。
+SQLite の hub.sqlite を使用する。schema version は 10（`src/store.cjs:6`）。列と制約の正本は `src/store.cjs:26`。
 
 | テーブル | 責務 |
 | --- | --- |
 | excluded_paths | v8 で追加。自動再収集を防ぐパスの SHA-256 ハッシュ |
 | projects | プロジェクトと一意のパス |
 | sessions | 収集元プロジェクト、AI、native ID の組み合わせで一意。所属、作業フォルダ、種別、親 ID、状態、revision、メモを保持 |
-| observations / runs | 受信イベントと実行状態 |
+| observations / runs | 受信イベントと実行状態。v10 の notification_status は受理時の通知状態だけを記録し、会話本文を含まない |
 | results / reviews | 結果と確認済み revision |
 | note_versions / pending_next / completed_next | メモ版、次回指示、完了履歴 |
 | tasks | アプリ内タスク。todo / doing / done |

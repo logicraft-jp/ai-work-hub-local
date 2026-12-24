@@ -215,11 +215,11 @@ test("unlink exclusion survives v8 backups and v7 upgrade retains existing proje
   const original = f.store.snapshot().sessions[0];
   const legacy = new DatabaseSync(f.store.filename);
   legacy.exec(
-    "ALTER TABLE tasks DROP COLUMN sort_order; DROP TABLE excluded_paths; PRAGMA user_version=7",
+    "ALTER TABLE observations DROP COLUMN notification_status; ALTER TABLE tasks DROP COLUMN sort_order; DROP TABLE excluded_paths; PRAGMA user_version=7",
   );
   legacy.close();
   f.restart();
-  assert.equal(f.store.snapshot().schemaVersion, 9);
+  assert.equal(f.store.snapshot().schemaVersion, 10);
   assert.deepEqual(f.store.snapshot().sessions, [original]);
   const backups = path.join(f.root, "data/backups");
   const old = fs

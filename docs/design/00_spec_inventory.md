@@ -18,3 +18,5 @@ Electron の macOS アプリ、HTML/CSS/JavaScript renderer、CommonJS main、SQ
 主要機能はプロジェクト登録、セッション一覧、処理中表示、メモ、次回指示と完了履歴、アプリ内タスク、連携診断、過去履歴取り込み（`README.md:5`、`src/store.cjs:29`）。日時は端末のローカル時刻で ja-JP 表示とする（`src/ui.js:22`）。
 
 個別追加仕様 [常駐表示](16_desktop.md)（UI-010）
+
+個別追加仕様 [セッション状態の通知](17_status_notifications.md)（UI-022）

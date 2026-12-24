@@ -172,7 +172,7 @@ test("v2 and v3 migration splits only legacy lines once, preserves completed, ba
     )
     .run(legacy, "旧自由メモ", id);
   raw.exec(
-    "ALTER TABLE tasks DROP COLUMN sort_order; DROP TABLE excluded_paths; ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity; ALTER TABLE sessions DROP COLUMN source_project_id; DROP TABLE pending_next; PRAGMA user_version=3;",
+    "ALTER TABLE observations DROP COLUMN notification_status; ALTER TABLE tasks DROP COLUMN sort_order; DROP TABLE excluded_paths; ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity; ALTER TABLE sessions DROP COLUMN source_project_id; DROP TABLE pending_next; PRAGMA user_version=3;",
   );
   raw
     .prepare("insert into completed_next values(?,?,?,?)")
@@ -220,11 +220,11 @@ test("v2 and v3 migration splits only legacy lines once, preserves completed, ba
   assert.equal(f.store.snapshot().completedNext[0].text, "完了した\n複数行");
   raw = new DatabaseSync(f.store.filename);
   raw.exec(
-    "ALTER TABLE tasks DROP COLUMN sort_order; DROP TABLE excluded_paths; ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity; ALTER TABLE sessions DROP COLUMN source_project_id; DROP TABLE pending_next; DROP TABLE completed_next; PRAGMA user_version=2;",
+    "ALTER TABLE observations DROP COLUMN notification_status; ALTER TABLE tasks DROP COLUMN sort_order; DROP TABLE excluded_paths; ALTER TABLE sessions DROP COLUMN status_revision; ALTER TABLE sessions DROP COLUMN read_status_revision; ALTER TABLE sessions DROP COLUMN kind; ALTER TABLE sessions DROP COLUMN parent_native_id; DROP INDEX sessions_identity; ALTER TABLE sessions DROP COLUMN source_project_id; DROP TABLE pending_next; DROP TABLE completed_next; PRAGMA user_version=2;",
   );
   raw.close();
   f.restart();
-  assert.equal(f.store.snapshot().schemaVersion, 9);
+  assert.equal(f.store.snapshot().schemaVersion, 10);
   assert.deepEqual(
     current(f, id).nextItems.map((x) => x.text),
     ["重複", "重複", "余白  "],
